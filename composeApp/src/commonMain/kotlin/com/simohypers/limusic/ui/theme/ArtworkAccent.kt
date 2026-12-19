@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import com.simohypers.limusic.expect.ui.toReadableBitmap
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -29,15 +28,17 @@ private const val S_MAX = 0.85
 
 /**
  * The winning colour of [image], or null for a cover with no colour worth taking (a greyscale cover
- * would otherwise have a hue invented for it out of JPEG noise). The image is box-averaged down to
- * 32x32 first, like the desktop draws the cover into a 32x32 canvas.
+ * would otherwise have a hue invented for it out of JPEG noise).
+ *
+ * The cover is scaled straight to 32x32 with plain bilinear filtering before the votes are counted.
+ * That is what desktop's canvas `drawImage(img, 0, 0, 32, 32)` does; near-black covers sit on the
+ * saturation cutoff, so even a box filter in between rounds the mean a byte differently and flips
+ * the pick.
  */
 fun pickArtworkColor(image: ImageBitmap): Color? {
-    val width = image.width
-    val height = image.height
-    if (width <= 0 || height <= 0) return null
-    val pixels = IntArray(width * height)
-    image.toReadableBitmap(width, height).readPixels(pixels)
+    if (image.width <= 0 || image.height <= 0) return null
+    val pixels = IntArray(PICK_SIZE * PICK_SIZE)
+    image.toReadableBitmap(PICK_SIZE, PICK_SIZE).readPixels(pixels)
 
     val counts = IntArray(512)
     val sumR = LongArray(512)
@@ -48,54 +49,25 @@ fun pickArtworkColor(image: ImageBitmap): Color? {
     val order = IntArray(512)
     var orderSize = 0
 
-    for (dy in 0 until PICK_SIZE) {
-        val y0 = dy.toDouble() * height / PICK_SIZE
-        val y1 = (dy + 1).toDouble() * height / PICK_SIZE
-        val sy0 = floor(y0).toInt()
-        val sy1 = min(height, ceil(y1).toInt())
-        for (dx in 0 until PICK_SIZE) {
-            val x0 = dx.toDouble() * width / PICK_SIZE
-            val x1 = (dx + 1).toDouble() * width / PICK_SIZE
-            val sx0 = floor(x0).toInt()
-            val sx1 = min(width, ceil(x1).toInt())
-            var r = 0.0
-            var g = 0.0
-            var b = 0.0
-            var area = 0.0
-            for (sy in sy0 until sy1) {
-                val wy = min(y1, (sy + 1).toDouble()) - max(y0, sy.toDouble())
-                if (wy <= 0.0) continue
-                val row = sy * width
-                for (sx in sx0 until sx1) {
-                    val wx = min(x1, (sx + 1).toDouble()) - max(x0, sx.toDouble())
-                    if (wx <= 0.0) continue
-                    val p = pixels[row + sx]
-                    val weight = wx * wy
-                    r += ((p shr 16) and 0xFF) * weight
-                    g += ((p shr 8) and 0xFF) * weight
-                    b += (p and 0xFF) * weight
-                    area += weight
-                }
-            }
-            if (area <= 0.0) continue
-            val cr = roundByte(r / area)
-            val cg = roundByte(g / area)
-            val cb = roundByte(b / area)
-            val maxChannel = max(cr, max(cg, cb)) / 255.0
-            val minChannel = min(cr, min(cg, cb)) / 255.0
-            val saturation = if (maxChannel > 0.0) (maxChannel - minChannel) / maxChannel else 0.0
-            val score = saturation * (1.0 - abs(maxChannel - 0.65))
-            val key = ((cr shr 5) shl 6) or ((cg shr 5) shl 3) or (cb shr 5)
-            if (!seen[key]) {
-                seen[key] = true
-                order[orderSize++] = key
-            }
-            counts[key]++
-            sumR[key] += cr
-            sumG[key] += cg
-            sumB[key] += cb
-            scores[key] += score
+    for (p in pixels) {
+        if (((p ushr 24) and 0xFF) < 128) continue
+        val cr = (p shr 16) and 0xFF
+        val cg = (p shr 8) and 0xFF
+        val cb = p and 0xFF
+        val maxChannel = max(cr, max(cg, cb)) / 255.0
+        val minChannel = min(cr, min(cg, cb)) / 255.0
+        val saturation = if (maxChannel > 0.0) (maxChannel - minChannel) / maxChannel else 0.0
+        val score = saturation * (1.0 - abs(maxChannel - 0.65))
+        val key = ((cr shr 5) shl 6) or ((cg shr 5) shl 3) or (cb shr 5)
+        if (!seen[key]) {
+            seen[key] = true
+            order[orderSize++] = key
         }
+        counts[key]++
+        sumR[key] += cr
+        sumG[key] += cg
+        sumB[key] += cb
+        scores[key] += score
     }
 
     var best = -1

@@ -13,6 +13,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
+import coil3.size.Size
 import com.simohypers.limusic.expect.ui.toImageBitmap
 import com.simohypers.limusic.ui.theme.pickArtworkColor
 import kotlinx.coroutines.Dispatchers
@@ -83,16 +84,12 @@ internal suspend fun coverColor(
     val image =
         SingletonImageLoader
             .get(context)
-            .execute(ImageRequest.Builder(context).data(url).size(COVER_COLOR_PX).build())
+            .execute(ImageRequest.Builder(context).data(url).size(Size.ORIGINAL).build())
             .image ?: return null
     return withContext(Dispatchers.Default) {
         runCatching { pickArtworkColor(image.toImageBitmap()) }.getOrNull()
     }
 }
-
-// The cover is decoded at this size before being box-averaged down to the picker's 32x32: enough
-// pixels to average, nothing like the full thumbnail.
-private const val COVER_COLOR_PX = 112
 
 // How close to a page the pager has to be to count as on it, so a settled pager's float error never
 // reads as having just left the page before.

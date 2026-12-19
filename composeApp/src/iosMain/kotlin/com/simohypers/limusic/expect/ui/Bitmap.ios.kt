@@ -7,6 +7,7 @@ import coil3.BitmapImage
 import coil3.Image
 import coil3.toBitmap
 import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Image as SkiaImage
 
 actual fun ImageBitmap.toByteArray(): ByteArray? = encode(EncodedImageFormat.JPEG, 100)
@@ -45,10 +46,15 @@ actual fun ImageBitmap.toReadableBitmap(
         ),
     )
     val canvas = org.jetbrains.skia.Canvas(out)
+    // Plain bilinear, as canvas drawImage and Android's createScaledBitmap do. Skia's default
+    // sampling is nearest, which reads a downscaled cover as if it were a sample of single pixels.
     canvas.drawImageRect(
         SkiaImage.makeFromBitmap(source),
         org.jetbrains.skia.Rect.makeLTRB(0f, 0f, source.width.toFloat(), source.height.toFloat()),
         org.jetbrains.skia.Rect.makeLTRB(0f, 0f, width.toFloat(), height.toFloat()),
+        SamplingMode.LINEAR,
+        null,
+        true,
     )
     return out.asComposeImageBitmap()
 }
