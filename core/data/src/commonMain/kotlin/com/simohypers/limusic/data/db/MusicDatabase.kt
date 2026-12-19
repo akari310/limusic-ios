@@ -2,8 +2,10 @@ package com.simohypers.limusic.data.db
 
 import DatabaseDao
 import androidx.room.AutoMigration
+import androidx.room.ConstructedBy
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import androidx.room.RoomDatabaseConstructor
 import androidx.room.TypeConverters
 import androidx.room.execSQL
 import androidx.room.useWriterConnection
@@ -115,6 +117,7 @@ import com.simohypers.limusic.domain.data.entities.YourYouTubePlaylistList
         // a hand-written migration in getDatabaseBuilder. No schema change.
     ],
 )
+@ConstructedBy(MusicDatabaseConstructor::class)
 @TypeConverters(Converters::class)
 abstract class MusicDatabase : RoomDatabase() {
     abstract fun getDatabaseDao(): DatabaseDao
@@ -149,3 +152,9 @@ internal const val LISTENS_RECEIVED_ONCE =
         "SELECT id FROM (SELECT id, row_number() OVER (" +
         "PARTITION BY videoId, playedAt ORDER BY secs DESC, id DESC) AS n " +
         "FROM listens WHERE origin != '') WHERE n = 1)"
+
+// The Room compiler generates the actual implementations in each platform compilation.
+@Suppress("NO_ACTUAL_FOR_EXPECT")
+expect object MusicDatabaseConstructor : RoomDatabaseConstructor<MusicDatabase> {
+    override fun initialize(): MusicDatabase
+}
