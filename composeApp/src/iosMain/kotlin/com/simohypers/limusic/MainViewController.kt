@@ -11,6 +11,8 @@ import platform.UIKit.UIViewController
 fun MainViewController(): UIViewController {
     bootLog("stage 4: MainViewController enter")
     initIosApp()
+    runCatching { installIosLifecycleHooks() }
+        .onFailure { bootLog("lifecycle hooks failed: " + it.stackTraceToString()) }
     bootLog("stage 5: creating ComposeUIViewController")
     val controller =
         ComposeUIViewController {

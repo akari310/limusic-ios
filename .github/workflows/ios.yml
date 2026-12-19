@@ -48,31 +48,31 @@ jobs:
         run: |
           set -euo pipefail
           cd iosApp
-          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | sed -n '1p')
           echo "APP=$APP"
           test -n "$APP"
           RES=../composeApp/build/generated/compose/resourceGenerator/assembledResources/iosArm64Main
           ls -la "$RES" || true
           if [ ! -d "$RES" ]; then
             echo "assembled compose resources not found; dirs:"
-            find ../composeApp/build -maxdepth 7 -type d | grep -iE 'resource' | head -n 80
+            find ../composeApp/build -maxdepth 7 -type d | grep -iE 'resource' | sed -n '1,80p' || true
             exit 1
           fi
           rm -rf "$APP/compose-resources"
           mkdir -p "$APP/compose-resources"
           cp -R "$RES"/. "$APP/compose-resources/"
-          find "$APP/compose-resources" -maxdepth 5 | head -n 40
+          find "$APP/compose-resources" -maxdepth 5 | sed -n '1,40p'
           rm -rf Payload Limusic.ipa
           mkdir Payload
           cp -R "$APP" Payload/
           codesign --force --deep --sign - Payload/*.app
-          codesign -dv Payload/*.app 2>&1 | head -n 8 || true
+          codesign -dv Payload/*.app 2>&1 | sed -n '1,8p' || true
           lipo -archs Payload/*.app/Limusic
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Payload/*.app/Info.plist
           ls -la Payload
           zip -qry Limusic.ipa Payload
           ls -lh Limusic.ipa
-          unzip -l Limusic.ipa | head -n 24
+          unzip -l Limusic.ipa | sed -n '1,24p'
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
