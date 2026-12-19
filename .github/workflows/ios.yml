@@ -21,8 +21,8 @@ jobs:
           ls /Applications | grep -i xcode || true
           xcodebuild -version
 
-      - name: Link iOS arm64 framework
-        run: ./gradlew :composeApp:linkReleaseFrameworkIosArm64 --stacktrace --continue
+      - name: Link iOS arm64 framework (debug)
+        run: ./gradlew :composeApp:linkDebugFrameworkIosArm64 --stacktrace --continue
 
       - name: Install XcodeGen
         run: brew install xcodegen

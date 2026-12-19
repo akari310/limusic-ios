@@ -35,7 +35,7 @@ targets:
         CODE_SIGNING_ALLOWED: NO
         FRAMEWORK_SEARCH_PATHS:
           - $(inherited)
-          - $(SRCROOT)/../composeApp/build/bin/iosArm64/releaseFramework
+          - $(SRCROOT)/../composeApp/build/bin/iosArm64/debugFramework
         OTHER_LDFLAGS:
           - $(inherited)
           - -framework
