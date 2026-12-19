@@ -36,13 +36,19 @@ actual fun ImageBitmap.toReadableBitmap(
     if (width <= 0 || height <= 0) return this
     if (this.width == width && this.height == height) return this
     val source = asSkiaBitmap()
+    // Match the source's own pixel format: Coil decodes into Skia's native N32, which on iOS is
+    // RGBA_8888, while Skiko's ColorType.N32 constant is BGRA_8888. A color-type conversion here
+    // turns the bilinear sample of a near-black cover from #060605 (saturation 0.167) into #060706
+    // (0.143), dropping it below the picker's 0.15 cutoff. Same format keeps the direct raster path.
+    val info = source.imageInfo
     val out = org.jetbrains.skia.Bitmap()
     out.allocPixels(
         org.jetbrains.skia.ImageInfo(
             width,
             height,
-            org.jetbrains.skia.ColorType.N32,
-            org.jetbrains.skia.ColorAlphaType.PREMUL,
+            info.colorType,
+            info.colorAlphaType,
+            info.colorSpace,
         ),
     )
     val canvas = org.jetbrains.skia.Canvas(out)

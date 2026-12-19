@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import com.simohypers.limusic.expect.ui.toReadableBitmap
+import com.simohypers.limusic.logger.Logger
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -85,7 +86,9 @@ fun pickArtworkColor(image: ImageBitmap): Color? {
         (roundByte(sumR[best].toDouble() / n) shl 16) or
             (roundByte(sumG[best].toDouble() / n) shl 8) or
             roundByte(sumB[best].toDouble() / n)
-    if (hsvOf(picked).saturation < 0.15) return null
+    val sat = hsvOf(picked).saturation
+    Logger.i("ArtworkAccent", "raw=#${picked.toString(16).padStart(6, '0')} sat=${(sat * 1000).toInt() / 1000.0}")
+    if (sat < 0.15) return null
     return Color(0xFF000000.toInt() or picked)
 }
 
