@@ -53,23 +53,53 @@ private fun foldAccent(ch: Char): Char? {
  * Lowercase, accents off, apostrophes gone ("don't" is "dont"), `&` as "and", anything else that
  * isn't a letter or digit as a space. Letters of every script survive.
  */
+// Common counterparts of the JVM String.codePointAt / charCount / appendCodePoint helpers.
+private fun codePointAt(
+    s: String,
+    index: Int,
+): Int {
+    val high = s[index].code
+    if (high in 0xD800..0xDBFF && index + 1 < s.length) {
+        val low = s[index + 1].code
+        if (low in 0xDC00..0xDFFF) {
+            return 0x10000 + ((high - 0xD800) shl 10) + (low - 0xDC00)
+        }
+    }
+    return high
+}
+
+private fun charCountOf(cp: Int): Int = if (cp > 0xFFFF) 2 else 1
+
+private fun appendCodePoint(
+    sb: StringBuilder,
+    cp: Int,
+) {
+    if (cp > 0xFFFF) {
+        val v = cp - 0x10000
+        sb.append(((v shr 10) + 0xD800).toChar())
+        sb.append(((v and 0x3FF) + 0xDC00).toChar())
+    } else {
+        sb.append(cp.toChar())
+    }
+}
+
 internal fun norm(s: String): String {
     val out = StringBuilder(s.length)
     var i = 0
     while (i < s.length) {
-        val c = s.codePointAt(i)
-        i += s.charCount(c)
+        val c = codePointAt(s, i)
+        i += charCountOf(c)
         when {
             isMark(c) -> {}
             c == '\''.code || c == 0x2019 || c == '`'.code -> {}
             c == '&'.code -> out.append(" and ")
             c > 0xFFFF -> {
-                val lower = String(intArrayOf(c), 0, 1).lowercase()
+                val lower = StringBuilder().apply { appendCodePoint(this, c) }.toString().lowercase()
                 var k = 0
                 while (k < lower.length) {
-                    val cp = lower.codePointAt(k)
-                    out.appendCodePoint(cp)
-                    k += lower.charCount(cp)
+                    val cp = codePointAt(lower, k)
+                    appendCodePoint(out, cp)
+                    k += charCountOf(cp)
                 }
             }
             else -> {
@@ -261,7 +291,10 @@ internal fun sorensenDice(
     if (x == y) return 1.0
     if (x.length < 2 || y.length < 2) return 0.0
     val grams = HashMap<String, Int>()
-    for (i in 0 until x.length - 1) grams.merge(x.substring(i, i + 2), 1, Int::plus)
+    for (i in 0 until x.length - 1) {
+        val g = x.substring(i, i + 2)
+        grams[g] = (grams[g] ?: 0) + 1
+    }
     var shared = 0
     for (i in 0 until y.length - 1) {
         val g = y.substring(i, i + 2)

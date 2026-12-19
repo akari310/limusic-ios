@@ -5,6 +5,7 @@ import com.simohypers.limusic.logger.Logger
 import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSHTTPCookieStorage
 import platform.Foundation.NSURL
+import platform.Foundation.timeIntervalSince1970
 
 actual fun setProxyAuthenticator(username: String, password: String) {
     // NSURLSession has no process-wide proxy authenticator hook; proxy credentials are not wired on iOS yet.

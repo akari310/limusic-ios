@@ -46,9 +46,9 @@ actual fun ImageBitmap.toReadableBitmap(
     )
     val canvas = org.jetbrains.skia.Canvas(out)
     canvas.drawImageRect(
-        image = SkiaImage.makeFromBitmap(source),
-        src = org.jetbrains.skia.Rect.makeLTRB(0f, 0f, source.width.toFloat(), source.height.toFloat()),
-        dst = org.jetbrains.skia.Rect.makeLTRB(0f, 0f, width.toFloat(), height.toFloat()),
+        SkiaImage.makeFromBitmap(source),
+        org.jetbrains.skia.Rect.makeLTRB(0f, 0f, source.width.toFloat(), source.height.toFloat()),
+        org.jetbrains.skia.Rect.makeLTRB(0f, 0f, width.toFloat(), height.toFloat()),
     )
     return out.asComposeImageBitmap()
 }

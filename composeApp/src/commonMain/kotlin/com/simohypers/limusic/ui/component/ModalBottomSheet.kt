@@ -322,8 +322,8 @@ fun InfoPlayerBottomSheet(
                     format?.codecs?.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.codec) to it },
                     format?.bitrate?.let { stringResource(Res.string.bitrate) to "${it / 1000} kbps" },
                     format?.sampleRate?.let { stringResource(Res.string.song_info_sample_rate) to "${it / 1000.0}".removeSuffix(".0") + " kHz" },
-                    format?.contentLength?.let { stringResource(Res.string.song_info_size) to "%.1f MB".format(it / 1_048_576.0) },
-                    format?.loudnessDb?.let { stringResource(Res.string.song_info_loudness) to "%.1f dB".format(it) },
+                    format?.contentLength?.let { stringResource(Res.string.song_info_size) to "${formatOneDecimal(it / 1_048_576.0)} MB" },
+                    format?.loudnessDb?.let { stringResource(Res.string.song_info_loudness) to "${formatOneDecimal(it.toDouble())} dB" },
                     format?.bpm?.let { stringResource(Res.string.bpm) to it.toString() },
                     listOfNotNull(format?.musicKey, format?.keyScale).joinToString(" ").takeIf { it.isNotBlank() }?.let {
                         stringResource(Res.string.key) to it

@@ -6,8 +6,9 @@ on:
   workflow_dispatch:
 
 jobs:
-  compile:
+  build:
     runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -19,8 +20,67 @@ jobs:
         run: |
           ls /Applications | grep -i xcode || true
           xcodebuild -version
-      - name: Compile iOS arm64
-        run: ./gradlew :composeApp:compileKotlinIosArm64 --stacktrace --continue
+
+      - name: Link iOS arm64 framework
+        run: ./gradlew :composeApp:linkReleaseFrameworkIosArm64 --stacktrace --continue
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: cd iosApp && xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          cd iosApp
+          xcodebuild \
+            -project Limusic.xcodeproj \
+            -scheme Limusic \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | tail -n 120
+
+      - name: Sign ad-hoc and package IPA
+        run: |
+          set -euo pipefail
+          cd iosApp
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "APP=$APP"
+          test -n "$APP"
+          rm -rf Payload Limusic.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          codesign --force --deep --sign - Payload/*.app
+          codesign -dv Payload/*.app 2>&1 | head -n 8 || true
+          lipo -archs Payload/*.app/Limusic
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Payload/*.app/Info.plist
+          ls -la Payload
+          zip -qry Limusic.ipa Payload
+          ls -lh Limusic.ipa
+          unzip -l Limusic.ipa | head -n 24
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LimusicIOS-ipa
+          path: iosApp/Limusic.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            iosApp/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload gradle reports
         if: always()
         uses: actions/upload-artifact@v4
