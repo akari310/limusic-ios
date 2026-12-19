@@ -189,7 +189,7 @@ fun RoomQrScanner(
 
     Dialog(
         onDismissRequest = close,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         CameraDialogWindow()
         val density = LocalDensity.current

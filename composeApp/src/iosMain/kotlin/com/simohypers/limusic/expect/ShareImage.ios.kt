@@ -4,9 +4,12 @@ package com.simohypers.limusic.expect
 
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import platform.Foundation.NSData
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.create
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageWriteToSavedPhotosAlbum
 
@@ -27,19 +30,15 @@ actual suspend fun shareImage(
     mimeType: String,
 ): Boolean =
     runCatching {
-        val path = NSTemporaryDirectory() + fileName
-        val data = bytes.toNSData()
-        if (!data.writeToFile(path, atomically = true)) {
-            false
-        } else {
-            presentActivity(listOf(NSURL.fileURLWithPath(path)))
-            true
-        }
+        val path = (NSTemporaryDirectory() + fileName).toPath()
+        FileSystem.SYSTEM.write(path) { write(bytes) }
+        presentActivity(listOf(NSURL.fileURLWithPath(path.toString())))
+        true
     }.getOrDefault(false)
 
 private fun ByteArray.toNSData(): NSData =
     if (isEmpty()) {
-        NSData.dataWithBytes(null, 0uL)
+        NSData.create(bytes = null, length = 0uL)
     } else {
-        usePinned { pinned -> NSData.dataWithBytes(pinned.addressOf(0), size.toULong()) }
+        usePinned { pinned -> NSData.create(bytes = pinned.addressOf(0), length = size.toULong()) }
     }

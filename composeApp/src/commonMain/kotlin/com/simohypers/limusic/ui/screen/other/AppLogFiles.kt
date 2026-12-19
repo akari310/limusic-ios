@@ -95,7 +95,7 @@ internal class LogTail(
     private fun reload(files: List<Path>) {
         nextId = 0
         val text = StringBuilder()
-        files.dropLast(1).forEach { p -> runCatching { FileSystem.SYSTEM.source(p).buffer().use { it.readUtf8() } }.getOrNull()?.let { text.append(it) } }
+        files.dropLast(1).forEach { p -> runCatching { readUtf8Of(p) }.getOrNull()?.let { text.append(it) } }
         val (liveText, end) = readCompleteLines(files.last(), 0)
         text.append(liveText)
         liveOffset = end
@@ -119,6 +119,25 @@ internal class LogTail(
 
 private val LOG_FS = FileSystem.SYSTEM
 
+// okio sources/sinks are Closeable, not java AutoCloseable, so Kotlin's .use is JVM-only.
+private fun readUtf8Of(file: Path): String {
+    val source = LOG_FS.source(file).buffer()
+    return try {
+        source.readUtf8()
+    } finally {
+        source.close()
+    }
+}
+
+private fun readBytesOf(file: Path): ByteArray {
+    val source = LOG_FS.source(file).buffer()
+    return try {
+        source.readByteArray()
+    } finally {
+        source.close()
+    }
+}
+
 private fun String.toOkioPath(): Path = toPath()
 
 /** Everything from [from] to the last complete line, and the offset just past it. */
@@ -127,7 +146,7 @@ private fun readCompleteLines(
     from: Long,
 ): Pair<String, Long> {
     if (!LOG_FS.exists(file)) return "" to 0L
-    val all = runCatching { LOG_FS.source(file).buffer().use { it.readByteArray() } }.getOrNull() ?: return "" to from
+    val all = runCatching { readBytesOf(file) }.getOrNull() ?: return "" to from
     val length = all.size.toLong()
     if (length <= from) return "" to from
     val start = from.toInt()
@@ -242,7 +261,7 @@ internal suspend fun clearLogFiles() =
             for (file in Logger.logFiles(name).map { it.toOkioPath() }) {
                 runCatching {
                     if (!LOG_FS.exists(file)) return@runCatching
-                    if (file.name == "$name.log") LOG_FS.sink(file).buffer().use { } else LOG_FS.delete(file)
+                    if (file.name == "$name.log") LOG_FS.sink(file).close() else LOG_FS.delete(file)
                 }
             }
         }
@@ -299,7 +318,7 @@ private fun appLogText(): String =
     Logger.logFiles(Logger.APP_LOG)
         .map { it.toOkioPath() }
         .filter { LOG_FS.exists(it) }
-        .joinToString("") { p -> runCatching { LOG_FS.source(p).buffer().use { it.readUtf8() } }.getOrDefault("") }
+        .joinToString("") { p -> runCatching { readUtf8Of(p) }.getOrDefault("") }
 
 /**
  * GitHub refuses an issue body over 65,536 characters, and the bug form's other fields need room

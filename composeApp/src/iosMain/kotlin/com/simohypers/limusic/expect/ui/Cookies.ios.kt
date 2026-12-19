@@ -13,10 +13,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSDate
+import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.Foundation.NSHTTPCookie
-import platform.Foundation.NSObject
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
+import platform.darwin.NSObject
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationDelegateProtocol
 import platform.WebKit.WKWebView
@@ -30,8 +31,8 @@ import platform.WebKit.WKWebsiteDataTypeCookies
 private object IosWebViewCookieManager : WebViewCookieManager {
     private var snapshot: List<NSHTTPCookie> = emptyList()
 
-    fun update(cookies: List<*>) {
-        snapshot = cookies.filterIsInstance<NSHTTPCookie>()
+    fun update(cookies: List<*>?) {
+        snapshot = cookies?.filterIsInstance<NSHTTPCookie>().orEmpty()
     }
 
     override fun getCookie(url: String): String {
@@ -51,9 +52,9 @@ private object IosWebViewCookieManager : WebViewCookieManager {
 
     override fun removeAllCookies(done: () -> Unit) {
         snapshot = emptyList()
-        WKWebsiteDataStore.defaultDataStore.removeDataOfTypes(
+        WKWebsiteDataStore.defaultDataStore().removeDataOfTypes(
             setOf(WKWebsiteDataTypeCookies),
-            NSDate(timeIntervalSince1970 = 0.0),
+            NSDate.dateWithTimeIntervalSince1970(0.0),
         ) { done() }
     }
 }
