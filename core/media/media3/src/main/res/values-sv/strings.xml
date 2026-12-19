@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="view_count">%1$s tittar</string>
+    <string name="liked">Gillad</string>
+    <string name="like">Gilla</string>
+    <string name="download">Ladda ned</string>
+    <string name="downloaded">Nedladdade</string>
+    <string name="search">Söka</string>
+    <string name="songs">Låtar</string>
+    <string name="playlists">Spellistor</string>
+    <string name="library">Bibliotek</string>
+    <string name="home">Hem</string>
+</resources>

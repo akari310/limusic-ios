@@ -1,0 +1,34 @@
+name: Needs info
+
+# Issues labelled needs-info wait on the reporter. With no reply for 14 days they get a reminder,
+# and 7 days after that they close. Any comment removes the stale label and restarts the clock.
+# Nothing else is touched: issues without needs-info and all PRs are left alone.
+
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v9
+        with:
+          only-labels: needs-info
+          days-before-issue-stale: 14
+          days-before-issue-close: 7
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          stale-issue-label: stale
+          close-issue-reason: not_planned
+          stale-issue-message: >
+            This is waiting on a few details from you. If it still happens, please add them and
+            it stays open. Without a reply it closes in 7 days; you can always comment later and
+            I'll reopen it.
+          close-issue-message: >
+            Closing this since the details never came. If it still happens, comment with them
+            and I'll reopen it.

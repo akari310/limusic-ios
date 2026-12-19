@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subscribers">%1$s inscritos</string>
+    <string name="view_count">%1$s visualizações</string>
+    <string name="liked">Curtido</string>
+    <string name="liked_songs">Faixas curtidas</string>
+    <plurals name="liked_songs_count">
+        <item quantity="one">%1$d música</item>
+        <item quantity="many">%1$d músicas</item>
+        <item quantity="other">%1$d músicas</item>
+    </plurals>
+    <string name="like">Curtir</string>
+    <string name="download">Baixar</string>
+    <string name="downloaded">Baixado</string>
+    <string name="library_downloads">Baixados</string>
+    <string name="new_playlist">Nova playlist</string>
+    <string name="see_all">Ver tudo</string>
+    <string name="downloading">Baixando</string>
+    <string name="show">Mostrar</string>
+    <string name="live_badge">Ao vivo</string>
+    <string name="most_played">Mais tocadas</string>
+    <string name="no_playlists_downloaded">Nenhuma playlist baixada</string>
+    <string name="your_playlists">Suas playlists locais</string>
+    <string name="no_playlists_added">Nenhuma playlist adicionada</string>
+    <string name="recently_added">Recentemente Adicionado</string>
+    <string name="restore_failed">Restauração Falhou</string>
+    <string name="restore_success">Restauração Completada</string>
+    <string name="search">Buscar</string>
+    <string name="recent_searches">Buscas recentes</string>
+    <string name="songs">Músicas</string>
+    <string name="albums">Álbuns</string>
+    <string name="playlists">Playlists</string>
+    <string name="artists">Artistas</string>
+    <string name="library">Biblioteca</string>
+    <string name="home">Início</string>
+    <string name="popular">Popular</string>
+    <string name="error">Erro</string>
+    <string name="retry">Tentar novamente</string>
+    <string name="removed_download">Download removido</string>
+    <string name="remove">Remover</string>
+    <string name="remove_download">Remover download</string>
+    <string name="tap_again_to_remove">Toque novamente para remover</string>
+    <string name="failed_downloads">Downloads falhados</string>
+</resources>

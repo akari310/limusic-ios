@@ -1,0 +1,1255 @@
+package com.simohypers.limusic.kotlinytmusicscraper
+
+import com.simohypers.limusic.domain.extension.now
+import com.simohypers.limusic.kotlinytmusicscraper.extractor.Extractor
+import com.simohypers.limusic.kotlinytmusicscraper.models.Context
+import com.simohypers.limusic.kotlinytmusicscraper.models.WatchEndpoint
+import com.simohypers.limusic.kotlinytmusicscraper.models.YouTubeClient
+import com.simohypers.limusic.kotlinytmusicscraper.models.YouTubeClient.Companion.ANDROID
+import com.simohypers.limusic.kotlinytmusicscraper.models.YouTubeClient.Companion.IOS
+import com.simohypers.limusic.kotlinytmusicscraper.models.YouTubeClient.Companion.TVHTML5
+import com.simohypers.limusic.kotlinytmusicscraper.models.YouTubeClient.Companion.WEB_REMIX
+import com.simohypers.limusic.kotlinytmusicscraper.models.YouTubeLocale
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.AccountMenuBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.BrowseBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.CreatePlaylistBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.DeletePlaylistBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.EditPlaylistBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.FormData
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.GetQueueBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.GetSearchSuggestionsBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.LikeBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.SubscribeBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.NextBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.PlayerBody
+import com.simohypers.limusic.kotlinytmusicscraper.models.body.SearchBody
+import com.simohypers.limusic.kotlinytmusicscraper.parser.closeToContributionsAction
+import com.simohypers.limusic.kotlinytmusicscraper.parser.createCollaborationInviteLinkAction
+import com.simohypers.limusic.kotlinytmusicscraper.utils.parseCookieString
+import com.simohypers.limusic.kotlinytmusicscraper.utils.sha1
+import com.simohypers.limusic.ktorext.curl.CurlLogger
+import com.simohypers.limusic.ktorext.encoding.brotli
+import com.simohypers.limusic.ktorext.getEngine
+import com.simohypers.limusic.logger.Logger
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.ProxyConfig
+import io.ktor.client.plugins.ClientRequestException
+import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.ResponseException
+import io.ktor.client.plugins.HttpResponseValidator
+import io.ktor.client.plugins.compression.ContentEncoding
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.plugins.logging.DEFAULT
+import io.ktor.client.plugins.logging.LogLevel
+import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.get
+import io.ktor.client.request.head
+import io.ktor.client.request.header
+import io.ktor.client.request.headers
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
+import io.ktor.client.request.url
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import io.ktor.http.userAgent
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.serialization.kotlinx.protobuf.protobuf
+import io.ktor.serialization.kotlinx.xml.xml
+import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlinx.io.readByteArray
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import nl.adaptivity.xmlutil.XmlDeclMode
+import nl.adaptivity.xmlutil.serialization.XML
+import okio.FileSystem
+import okio.IOException
+import okio.Path
+import okio.SYSTEM
+import okio.buffer
+import okio.use
+import kotlin.time.ExperimentalTime
+
+private const val TAG = "YouTubeScraperClient"
+private const val DOWNLOAD_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+private const val CHUNK_SIZE = 1024L * 1024L // 1MB per chunk
+
+class Ytmusic {
+    val normalJson =
+        Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+            encodeDefaults = true
+        }
+    private var httpClient = createClient()
+
+    var cookiePath: Path? = null
+
+    var locale =
+        YouTubeLocale(
+            gl = getCountry(),
+            hl = getLanguage(),
+        )
+    var visitorData: String? = null
+    var dataSyncId: String? = null
+    var cookie: String? = null
+        set(value) {
+            field = value
+            cookieMap = if (value == null) emptyMap() else parseCookieString(value)
+            extractor.logIn(value)
+        }
+
+    var pageId: String? = null
+
+    // Index of the Google account inside the browser session the cookie came from
+    // (the `authuser` query param on youtube.com). A brand channel's pageId is only
+    // valid together with the authuser that owns it; sending 0 for a channel of the
+    // second signed-in account makes YouTube answer as if not logged in.
+    var authUser: Int = 0
+
+    private var cookieMap = emptyMap<String, String>()
+
+    /** YouTube turned down a request sent with the cookie: the jar may have gone stale (KI-2). */
+    val authRejected = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    var proxy: ProxyConfig? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            httpClient.close()
+            httpClient = createClient()
+        }
+
+    private val extractor = Extractor()
+
+    init {
+        extractor.init()
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun createClient() =
+        HttpClient(getEngine()) {
+            expectSuccess = true
+            install(CurlLogger) {
+                logger = { Logger.d(TAG, it) }
+            }
+            // Every rejected sign-in on this client lands in the app log in one place. Host and path
+            // only: the query and headers carry the cookie and the account.
+            HttpResponseValidator {
+                handleResponseExceptionWithRequest { cause, request ->
+                    val status =
+                        (cause as? ClientRequestException)?.response?.status
+                            ?: return@handleResponseExceptionWithRequest
+                    if (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden) {
+                        Logger.w("Auth", "YouTube: ${request.url.host}${request.url.encodedPath} answered ${status.value}")
+                        // Only a request that carried the jar says anything about the jar.
+                        if (request.headers.contains(HttpHeaders.Cookie)) authRejected.tryEmit(Unit)
+                    }
+                }
+            }
+            install(HttpRedirect) {
+                checkHttpMethod = false
+                allowHttpsDowngrade = true
+            }
+            install(Logging) {
+                logger = io.ktor.client.plugins.logging.Logger.DEFAULT
+                level = LogLevel.ALL
+            }
+            install(ContentNegotiation) {
+                protobuf()
+                json(
+                    normalJson,
+                )
+                xml(
+                    format =
+                        XML {
+                            xmlDeclMode = XmlDeclMode.Charset
+                            autoPolymorphic = true
+                        },
+                    contentType = ContentType.Text.Xml,
+                )
+            }
+
+            install(ContentEncoding) {
+                brotli(1.0F)
+                gzip(0.9F)
+                deflate(0.8F)
+            }
+
+            if (proxy != null) {
+                engine {
+                    proxy = this@Ytmusic.proxy
+                }
+            }
+
+            defaultRequest {
+                url("https://music.youtube.com/youtubei/v1/")
+            }
+        }
+
+    internal fun HttpRequestBuilder.mask(value: String = "*") = header("X-Goog-FieldMask", value)
+
+    @OptIn(ExperimentalTime::class)
+    private fun HttpRequestBuilder.ytClient(
+        client: YouTubeClient,
+        setLogin: Boolean = false,
+        isUsingReferer: Boolean = true,
+        customCookie: String? = null,
+        // False for the account list: it asks what a jar can act as, so the current channel's
+        // markers would only skew the answer toward the account being replaced.
+        identity: Boolean = true,
+    ) {
+        contentType(ContentType.Application.Json)
+        headers {
+            append("X-Goog-Api-Format-Version", "1")
+            append("X-YouTube-Client-Name", "${client.xClientName ?: 1}")
+            append("X-YouTube-Client-Version", client.clientVersion)
+            append("x-origin", "https://music.youtube.com")
+            if (client.referer != null && isUsingReferer) {
+                append("Referer", client.referer)
+            }
+            // Desktop sends it on every request, the anonymous ones too (transport.rs).
+            visitorData?.takeIf { it.isNotEmpty() }?.let { append("X-Goog-Visitor-Id", it) }
+            // The account markers only travel with the cookie: on an anonymous request they can
+            // make YouTube demand the credential that is not there (desktop Limusic, transport.rs).
+            if (setLogin) {
+                if (identity) {
+                    append("X-Goog-Authuser", authUser.toString())
+                    pageId?.let {
+                        append("X-Goog-Pageid", it)
+                    }
+                }
+                val cookie = customCookie ?: this@Ytmusic.cookie
+                cookie?.let { cookie ->
+                    append("Cookie", cookie)
+                    // Signed with the jar actually sent: checking a saved account's cookie used to
+                    // carry the live account's SAPISID hash.
+                    val map = if (customCookie != null) parseCookieString(customCookie) else cookieMap
+                    if ("SAPISID" !in map || "__Secure-3PAPISID" !in map) return@let
+                    val currentTime = now().toInstant(TimeZone.currentSystemDefault()).epochSeconds / 1000
+                    val sapisidCookie = map["SAPISID"] ?: map["__Secure-3PAPISID"]
+                    val sapisidHash = sha1("$currentTime $sapisidCookie https://music.youtube.com")
+                    Logger.d(TAG, "SAPI SID Hash: SAPISIDHASH ${currentTime}_$sapisidHash")
+                    append("Authorization", "SAPISIDHASH ${currentTime}_$sapisidHash")
+                }
+            }
+        }
+        userAgent(client.userAgent)
+        parameter("prettyPrint", false)
+    }
+
+    @OptIn(ExperimentalTime::class)
+    internal fun getAuthorizationHeader(): String? =
+        cookie?.let { cookie ->
+            if ("SAPISID" !in cookieMap || "__Secure-3PAPISID" !in cookieMap) null
+            val currentTime = now().toInstant(TimeZone.currentSystemDefault()).epochSeconds / 1000
+            val sapisidCookie = cookieMap["SAPISID"] ?: cookieMap["__Secure-3PAPISID"]
+            val sapisidHash = sha1("$currentTime $sapisidCookie https://music.youtube.com")
+            Logger.d(TAG, "SAPI SID Hash: SAPISIDHASH ${currentTime}_$sapisidHash")
+            "SAPISIDHASH ${currentTime}_$sapisidHash"
+        }
+
+    val cipher get() = extractor.cipher
+
+    /** BotGuard's tokens for this session and [videoId]; null without a session or a working minter. */
+    suspend fun webPoTokens(videoId: String) = visitorData?.let { extractor.webPoTokens(videoId, it) }
+
+    fun webPoTokenRefused() = extractor.webPoTokenRefused()
+
+    /** The text of an HLS playlist at [url], or null when it is refused or does not come. Logs no URL. */
+    suspend fun fetchPlaylist(url: String): String? =
+        try {
+            httpClient.get(url).takeIf { it.status.isSuccess() }?.bodyAsText()
+        } catch (e: ResponseException) {
+            Logger.w(TAG, "HLS playlist refused: ${e.response.status}")
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(TAG, "HLS playlist fetch failed: ${e.javaClass.simpleName}")
+            null
+        }
+
+    /**
+     * Will googlevideo serve [url] all the way to the end? Asks for its last 256 bytes, the one
+     * request that tells a whole stream from one capped after its first MiB: a HEAD or an opening
+     * range passes on both (desktop Limusic's validate_stream). No client
+     * headers, because the player sends none either. A HEAD when there is no length to aim at.
+     * Null when no answer came back at all (the network), which says nothing about the stream.
+     */
+    suspend fun servesToTheEnd(
+        url: String,
+        contentLength: Long?,
+        client: String,
+    ): Boolean? =
+        try {
+            if (contentLength == null || contentLength <= 0) {
+                httpClient.head(url).status.isSuccess()
+            } else {
+                httpClient
+                    .get(url) {
+                        header(HttpHeaders.Range, "bytes=${maxOf(0, contentLength - 256)}-${contentLength - 1}")
+                        header(HttpHeaders.AcceptEncoding, "identity")
+                    }.status
+                    .isSuccess()
+            }
+        } catch (e: ResponseException) {
+            Logger.w(TAG, "$client stream probe refused: ${e.response.status}")
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(TAG, "$client stream probe got no answer: ${e.javaClass.simpleName} ${e.message?.substringBefore('?')}")
+            null
+        }
+
+    fun getLiveHlsUrl(videoId: String): String? = extractor.liveHlsUrl(videoId)
+
+    suspend fun search(
+        client: YouTubeClient,
+        query: String? = null,
+        params: String? = null,
+        continuation: String? = null,
+    ) = httpClient.post("search") {
+        ytClient(client, true)
+        setBody(
+            SearchBody(
+                context = client.toContext(locale, visitorData),
+                query = query,
+                params = params,
+            ),
+        )
+        parameter("continuation", continuation)
+        parameter("ctoken", continuation)
+    }
+
+    /**
+     * The player request a live broadcast is resolved with, made as the YouTube Android app: its HLS
+     * playlist plays on without a PoToken. Measured 2026-10-01 on two live stations — every other
+     * client stops somewhere:
+     *  - WEB_REMIX, WEB, web_safari, MWEB: the playlists load, every segment is refused (403).
+     *  - IOS 21.26.4, TVHTML5: no HLS at all.
+     *  - ANDROID_VR 1.65.10: plays, then every segment past ~30 s is refused while the playlist
+     *    keeps refreshing — mpv sits on "loading" for good.
+     *  - ANDROID 21.26.364: 130 s straight, segments 200 throughout.
+     * The client takes no cookies, so the session is left out, and so is its visitorData: see
+     * [anonymousVisitorData].
+     *
+     * @param anonymousVisitorData a visitor id fetched without the session, so a request that carries
+     * no cookie is not tied to the signed-in account either. The ANDROID_VR client this replaced was
+     * refused outright (LOGIN_REQUIRED) with the session's own visitor id; ANDROID takes either.
+     */
+    suspend fun liveStreamPlayer(
+        videoId: String,
+        anonymousVisitorData: String,
+    ) = httpClient.post("https://www.youtube.com/youtubei/v1/player") {
+            contentType(ContentType.Application.Json)
+            header(HttpHeaders.UserAgent, ANDROID.userAgent)
+            header("X-YouTube-Client-Name", "${ANDROID.xClientName}")
+            header("X-YouTube-Client-Version", ANDROID.clientVersion)
+            header("X-Goog-Visitor-Id", anonymousVisitorData)
+            setBody(
+                PlayerBody(
+                    context = ANDROID.toContext(locale, anonymousVisitorData),
+                    videoId = videoId,
+                    playlistId = null,
+                    cpn = null,
+                ),
+            )
+            parameter("prettyPrint", false)
+        }
+
+    suspend fun test403Error(url: String): Boolean = httpClient.get(url).status.value in 200..299
+
+    suspend fun player(
+        client: YouTubeClient,
+        videoId: String,
+        playlistId: String?,
+        cpn: String?,
+        signatureTimestamp: Int? = null,
+        setLogin: Boolean = true,
+        poToken: String? = null,
+    ) = httpClient.post("player") {
+        ytClient(client, setLogin = setLogin)
+        setBody(
+            PlayerBody(
+                context =
+                    client.toContext(locale, visitorData).let {
+                        if (client == TVHTML5) {
+                            it.copy(
+                                thirdParty =
+                                    Context.ThirdParty(
+                                        embedUrl = "https://www.youtube.com/watch?v=$videoId",
+                                    ),
+                            )
+                        } else {
+                            it
+                        }
+                    },
+                videoId = videoId,
+                playlistId = playlistId,
+                cpn = cpn,
+                playbackContext =
+                    signatureTimestamp?.let {
+                        PlayerBody.PlaybackContext(
+                            contentPlaybackContext =
+                                PlayerBody.PlaybackContext.ContentPlaybackContext(signatureTimestamp = it),
+                        )
+                    },
+                serviceIntegrityDimensions = poToken?.let { PlayerBody.ServiceIntegrityDimensions(poToken = it) },
+            ),
+        )
+    }
+
+    suspend fun getSuggestQuery(query: String) =
+        httpClient.get("http://suggestqueries.google.com/complete/search") {
+            contentType(ContentType.Application.Json)
+            parameter("client", "firefox")
+            parameter("ds", "yt")
+            parameter("q", query)
+        }
+
+    suspend fun createYouTubePlaylist(
+        title: String,
+        listVideoId: List<String>?,
+    ) = httpClient.post("playlist/create") {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            CreatePlaylistBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                title = title,
+                videoIds = listVideoId,
+            ),
+        )
+    }
+
+    /** Only the fields given are sent, so renaming can't blank a description read back wrong. */
+    suspend fun editYouTubePlaylist(
+        playlistId: String,
+        title: String? = null,
+        description: String? = null,
+        privacy: String? = null,
+    ) = httpClient.post("browse/edit_playlist") {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            EditPlaylistBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                playlistId = playlistId.removePrefix("VL"),
+                actions =
+                    listOfNotNull(
+                        title?.let { EditPlaylistBody.Action(action = "ACTION_SET_PLAYLIST_NAME", playlistName = it) },
+                        description?.let {
+                            EditPlaylistBody.Action(action = "ACTION_SET_PLAYLIST_DESCRIPTION", playlistDescription = it)
+                        },
+                        privacy?.let {
+                            EditPlaylistBody.Action(action = "ACTION_SET_PLAYLIST_PRIVACY", playlistPrivacy = it)
+                        },
+                    ),
+            ),
+        )
+    }
+
+    /** Stores a sort on a playlist you own; [action] comes from parser/PlaylistSort.kt. */
+    suspend fun setPlaylistSort(
+        playlistId: String,
+        action: EditPlaylistBody.Action,
+    ) = httpClient.post("browse/edit_playlist") {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            EditPlaylistBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                playlistId = playlistId.removePrefix("VL"),
+                actions = listOf(action),
+            ),
+        )
+    }
+
+    suspend fun createPlaylistCollaborationInviteLink(playlistId: String) =
+        httpClient.post("browse/edit_playlist") {
+            ytClient(WEB_REMIX, setLogin = true)
+            setBody(
+                EditPlaylistBody(
+                    context = WEB_REMIX.toContext(locale, visitorData),
+                    playlistId = playlistId.removePrefix("VL"),
+                    actions = listOf(createCollaborationInviteLinkAction()),
+                ),
+            )
+        }
+
+    suspend fun closePlaylistToContributions(playlistId: String) =
+        httpClient.post("browse/edit_playlist") {
+            ytClient(WEB_REMIX, setLogin = true)
+            setBody(
+                EditPlaylistBody(
+                    context = WEB_REMIX.toContext(locale, visitorData),
+                    playlistId = playlistId.removePrefix("VL"),
+                    actions = listOf(closeToContributionsAction()),
+                ),
+            )
+        }
+
+    suspend fun deleteYouTubePlaylist(playlistId: String) =
+        httpClient.post("playlist/delete") {
+            ytClient(WEB_REMIX, setLogin = true)
+            setBody(
+                DeletePlaylistBody(
+                    context = WEB_REMIX.toContext(locale, visitorData),
+                    playlistId = playlistId.removePrefix("VL"),
+                ),
+            )
+        }
+
+    /**
+     * Step 1 of setting a playlist cover: reserve a resumable upload slot.
+     *
+     * The upload id is returned in the `x-guploader-uploadid` RESPONSE HEADER, not in the body —
+     * the body is empty. This is Google's generic resumable-upload handshake, which is why the
+     * host is music.youtube.com but the path is outside the usual /youtubei/v1 tree.
+     */
+    suspend fun getPlaylistThumbnailUploadSlot(contentLength: Int) =
+        httpClient.post("https://music.youtube.com/playlist_image_upload/playlist_custom_thumbnail") {
+            ytClient(WEB_REMIX, setLogin = true)
+            headers {
+                append("X-Goog-Upload-Command", "start")
+                append("X-Goog-Upload-Protocol", "resumable")
+                append("X-Goog-Upload-Header-Content-Length", contentLength.toString())
+            }
+        }
+
+    /** Step 2: send the bytes and finalise, which answers with the blob id. */
+    suspend fun uploadPlaylistThumbnail(
+        uploadId: String,
+        image: ByteArray,
+    ) = httpClient.post("https://music.youtube.com/playlist_image_upload/playlist_custom_thumbnail") {
+        ytClient(WEB_REMIX, setLogin = true)
+        parameter("upload_id", uploadId)
+        parameter("upload_protocol", "resumable")
+        headers {
+            append("X-Goog-Upload-Command", "upload, finalize")
+            append("X-Goog-Upload-Offset", "0")
+        }
+        setBody(image)
+    }
+
+    /** Step 3: attach the uploaded blob to the playlist. */
+    suspend fun setYouTubePlaylistCustomThumbnail(
+        playlistId: String,
+        blobId: String,
+    ) = httpClient.post("browse/edit_playlist") {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            EditPlaylistBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                playlistId = playlistId.removePrefix("VL"),
+                actions =
+                    listOf(
+                        EditPlaylistBody.Action(
+                            action = "ACTION_SET_CUSTOM_THUMBNAIL",
+                            addedCustomThumbnail =
+                                EditPlaylistBody.AddedCustomThumbnail(
+                                    playlistScottyEncryptedBlobId = blobId,
+                                ),
+                        ),
+                    ),
+            ),
+        )
+    }
+
+    suspend fun addItemYouTubePlaylist(
+        playlistId: String,
+        videoId: String,
+    ) = httpClient.post("browse/edit_playlist") {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            EditPlaylistBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                playlistId = playlistId.removePrefix("VL"),
+                actions =
+                    listOf(
+                        EditPlaylistBody.Action(
+                            playlistName = null,
+                            action = "ACTION_ADD_VIDEO",
+                            addedVideoId = videoId,
+                        ),
+                    ),
+            ),
+        )
+    }
+
+    /** Many videos in one edit, which YouTube applies whole or not at all. */
+    suspend fun addItemsYouTubePlaylist(
+        playlistId: String,
+        videoIds: List<String>,
+    ) = httpClient.post("browse/edit_playlist") {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            EditPlaylistBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                playlistId = playlistId.removePrefix("VL"),
+                actions = videoIds.map { EditPlaylistBody.Action(playlistName = null, action = "ACTION_ADD_VIDEO", addedVideoId = it) },
+            ),
+        )
+    }
+
+    /** Moves in one edit, applied in order: (setVideoId, the setVideoId it goes in front of, null for the end). */
+    suspend fun moveItemsYouTubePlaylist(
+        playlistId: String,
+        moves: List<Pair<String, String?>>,
+    ) = httpClient.post("browse/edit_playlist") {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            EditPlaylistBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                playlistId = playlistId.removePrefix("VL"),
+                actions =
+                    moves.map { (setVideoId, before) ->
+                        EditPlaylistBody.Action(action = "ACTION_MOVE_VIDEO_BEFORE", setVideoId = setVideoId, movedSetVideoIdSuccessor = before)
+                    },
+            ),
+        )
+    }
+
+    suspend fun removeItemYouTubePlaylist(
+        playlistId: String,
+        videoId: String,
+        setVideoId: String,
+    ) = removeItemsYouTubePlaylist(playlistId, listOf(videoId to setVideoId))
+
+    /** Every (videoId, setVideoId) in one request: edit_playlist takes a list of actions. */
+    // ponytail: no chunking, like desktop. Split into batches if a long selection comes back refused.
+    suspend fun removeItemsYouTubePlaylist(
+        playlistId: String,
+        items: List<Pair<String, String>>,
+    ) = httpClient.post("browse/edit_playlist") {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            EditPlaylistBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                playlistId = playlistId.removePrefix("VL"),
+                actions =
+                    items.map { (videoId, setVideoId) ->
+                        EditPlaylistBody.Action(
+                            action = "ACTION_REMOVE_VIDEO",
+                            removedVideoId = videoId,
+                            setVideoId = setVideoId,
+                        )
+                    },
+            ),
+        )
+    }
+
+    /**
+     * Move a playlist item before another item.
+     * @param playlistId The YouTube playlist ID
+     * @param setVideoId The setVideoId of the item to move
+     * @param movedSetVideoIdSuccessor The setVideoId of the item that should come AFTER the moved item.
+     *        If null, the item is moved to the end of the playlist.
+     */
+    suspend fun moveItemYouTubePlaylist(
+        playlistId: String,
+        setVideoId: String,
+        movedSetVideoIdSuccessor: String? = null,
+    ) = httpClient.post("browse/edit_playlist") {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            EditPlaylistBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                playlistId = playlistId.removePrefix("VL"),
+                actions =
+                    listOf(
+                        EditPlaylistBody.Action(
+                            action = "ACTION_MOVE_VIDEO_BEFORE",
+                            setVideoId = setVideoId,
+                            movedSetVideoIdSuccessor = movedSetVideoIdSuccessor,
+                        ),
+                    ),
+            ),
+        )
+    }
+
+    suspend fun playlist(playlistId: String) =
+        httpClient.post("browse") {
+            ytClient(WEB_REMIX, !cookie.isNullOrEmpty())
+            setBody(
+                BrowseBody(
+                    context =
+                        WEB_REMIX.toContext(
+                            locale,
+                            visitorData,
+                        ),
+                    browseId = playlistId,
+                    params = "wAEB",
+                ),
+            )
+            parameter("alt", "json")
+        }
+
+    suspend fun browse(
+        client: YouTubeClient,
+        browseId: String? = null,
+        params: String? = null,
+        continuation: String? = null,
+        countryCode: String? = null,
+        setLogin: Boolean = false,
+    ) = httpClient.post("browse") {
+        ytClient(client, if (setLogin) true else cookie != "" && cookie != null, isUsingReferer = false)
+
+        if (continuation != null && browseId != null) {
+            setBody(
+                BrowseBody(
+                    context = client.toContext(locale, visitorData),
+                    browseId = browseId.ifEmpty { null },
+                    params = params,
+                    continuation = continuation,
+                ),
+            )
+        } else if (continuation != null) {
+            setBody(
+                BrowseBody(
+                    context = client.toContext(locale, visitorData),
+                    params = params,
+                    continuation = continuation,
+                ),
+            )
+        } else if (countryCode != null) {
+            setBody(
+                BrowseBody(
+                    context = client.toContext(locale, visitorData),
+                    browseId = if (browseId.isNullOrEmpty()) null else browseId,
+                    params = params,
+                    formData = FormData(listOf(countryCode)),
+                ),
+            )
+        } else {
+            setBody(
+                BrowseBody(
+                    context = client.toContext(locale, visitorData),
+                    browseId = if (browseId.isNullOrEmpty()) null else browseId,
+                    params = params,
+                ),
+            )
+        }
+    }
+
+    suspend fun nextCustom(
+        client: YouTubeClient,
+        videoId: String,
+    ) = httpClient.post("next") {
+        ytClient(client, setLogin = false)
+        setBody(
+            BrowseBody(
+                context = client.toContext(locale, visitorData),
+                browseId = null,
+                params = "wAEB",
+                enablePersistentPlaylistPanel = true,
+                isAudioOnly = true,
+                tunerSettingValue = "AUTOMIX_SETTING_NORMAL",
+                playlistId = "RDAMVM$videoId",
+                watchEndpointMusicSupportedConfigs =
+                    WatchEndpoint.WatchEndpointMusicSupportedConfigs(
+                        WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig(
+                            musicVideoType = "MUSIC_VIDEO_TYPE_ATV",
+                        ),
+                    ),
+            ),
+        )
+        parameter("alt", "json")
+    }
+
+    suspend fun nextCtoken(
+        client: YouTubeClient,
+        continuation: String,
+    ) = httpClient.post("browse") {
+        ytClient(client, setLogin = true)
+        parameter("ctoken", continuation)
+        parameter("continuation", continuation)
+        parameter("type", "next")
+        parameter("prettyPrint", false)
+        setBody(
+            BrowseBody(
+                context = client.toContext(locale, visitorData),
+            ),
+        )
+    }
+
+    suspend fun next(
+        client: YouTubeClient,
+        videoId: String?,
+        playlistId: String?,
+        playlistSetVideoId: String?,
+        index: Int?,
+        params: String?,
+        continuation: String? = null,
+    ) = httpClient.post("next") {
+        ytClient(client, setLogin = true)
+        setBody(
+            NextBody(
+                context = client.toContext(locale, visitorData),
+                videoId = videoId,
+                playlistId = playlistId,
+                playlistSetVideoId = playlistSetVideoId,
+                index = index,
+                params = params,
+                continuation = continuation,
+            ),
+        )
+    }
+
+    /**
+     * Comments (desktop Limusic's comments_send): the `next` tab lookup for [videoId], or the page a
+     * [continuation] token loads, as the account or with no cookie at all. Not `browse`: a comments
+     * token sent there is answered with the Home feed.
+     */
+    suspend fun commentsNext(
+        videoId: String?,
+        continuation: String?,
+        asAccount: Boolean,
+    ) = httpClient.post("next") {
+        ytClient(WEB_REMIX, setLogin = asAccount)
+        setBody(
+            buildJsonObject {
+                put("context", normalJson.encodeToJsonElement(Context.serializer(), WEB_REMIX.toContext(locale, visitorData)))
+                videoId?.let {
+                    put("videoId", it)
+                    put("isAudioOnly", true)
+                }
+                continuation?.let { put("continuation", it) }
+            },
+        )
+    }
+
+    /** A comment's vote or delete: its own token, as the account. */
+    suspend fun commentAction(token: String) =
+        httpClient.post("comment/perform_comment_action") {
+            ytClient(WEB_REMIX, setLogin = true)
+            setBody(
+                buildJsonObject {
+                    put("context", normalJson.encodeToJsonElement(Context.serializer(), WEB_REMIX.toContext(locale, visitorData)))
+                    put("actions", JsonArray(listOf(JsonPrimitive(token))))
+                },
+            )
+        }
+
+    /** A comment write at [path] (a plain `comment/...` the caller checked) with the command's [fields], as the account. */
+    suspend fun commentWrite(
+        path: String,
+        fields: Map<String, String>,
+    ) = httpClient.post(path) {
+        ytClient(WEB_REMIX, setLogin = true)
+        setBody(
+            buildJsonObject {
+                put("context", normalJson.encodeToJsonElement(Context.serializer(), WEB_REMIX.toContext(locale, visitorData)))
+                fields.forEach { (key, value) -> put(key, value) }
+            },
+        )
+    }
+
+    suspend fun getSearchSuggestions(
+        client: YouTubeClient,
+        input: String,
+    ) = httpClient.post("music/get_search_suggestions") {
+        ytClient(client)
+        setBody(
+            GetSearchSuggestionsBody(
+                context = client.toContext(locale, visitorData),
+                input = input,
+            ),
+        )
+    }
+
+    suspend fun getQueue(
+        client: YouTubeClient,
+        videoIds: List<String>?,
+        playlistId: String?,
+    ) = httpClient.post("music/get_queue") {
+        ytClient(client)
+        setBody(
+            GetQueueBody(
+                context = client.toContext(locale, visitorData),
+                videoIds = videoIds,
+                playlistId = playlistId,
+            ),
+        )
+    }
+
+    suspend fun getSwJsData() = httpClient.get("https://music.youtube.com/sw.js_data")
+
+    suspend fun accountMenu(
+        customCookie: String? = null,
+        client: YouTubeClient,
+    ) = httpClient.post("account/account_menu") {
+        ytClient(client, setLogin = true, customCookie = customCookie)
+        setBody(AccountMenuBody(client.toContext(locale, visitorData)))
+    }
+
+    suspend fun getAccountSwitcherEndpoint(customCookie: String? = null) =
+        httpClient.get("https://music.youtube.com/getAccountSwitcherEndpoint") {
+            ytClient(WEB_REMIX, setLogin = true, customCookie = customCookie, identity = false)
+        }
+
+    suspend fun scrapeYouTube(videoId: String) =
+        httpClient.get("https://www.youtube.com/watch?v=$videoId") {
+            headers {
+                append(HttpHeaders.AcceptLanguage, locale.hl)
+                append(HttpHeaders.ContentLanguage, locale.gl)
+            }
+        }
+
+    @OptIn(ExperimentalTime::class)
+    suspend fun initPlayback(
+        url: String,
+        cpn: String,
+        customParams: Map<String, String>? = null,
+        playlistId: String?,
+    ) = httpClient.get(url) {
+        ytClient(WEB_REMIX, true)
+        headers {
+            append("X-Goog-Event-Time", now().toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds().toString())
+            append("X-Goog-Request-Time", now().toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds().toString())
+        }
+        parameter("ver", "2")
+        parameter("c", "WEB_REMIX")
+        parameter("cpn", cpn)
+        customParams?.forEach { (key, value) ->
+            parameter(key, value)
+        }
+        if (playlistId != null) {
+            parameter("list", playlistId)
+            parameter("referrer", "https://music.youtube.com/playlist?list=$playlistId")
+        }
+    }
+
+
+    suspend fun subscribeChannel(channelId: String) =
+        httpClient.post("subscription/subscribe") {
+            ytClient(WEB_REMIX, true)
+            setBody(
+                SubscribeBody(
+                    context = WEB_REMIX.toContext(locale, visitorData),
+                    channelIds = listOf(channelId),
+                ),
+            )
+        }
+
+    suspend fun unsubscribeChannel(channelId: String) =
+        httpClient.post("subscription/unsubscribe") {
+            ytClient(WEB_REMIX, true)
+            setBody(
+                SubscribeBody(
+                    context = WEB_REMIX.toContext(locale, visitorData),
+                    channelIds = listOf(channelId),
+                ),
+            )
+        }
+
+    suspend fun addToLiked(videoId: String) =
+        httpClient.post("like/like") {
+            ytClient(WEB_REMIX, true)
+            setBody(
+                LikeBody(
+                    context = WEB_REMIX.toContext(locale, visitorData),
+                    target = LikeBody.Target(videoId),
+                ),
+            )
+        }
+
+    /** Cleared by [removeFromLiked]: `removelike` drops either rating. */
+    suspend fun dislike(videoId: String) =
+        httpClient.post("like/dislike") {
+            ytClient(WEB_REMIX, true)
+            setBody(
+                LikeBody(
+                    context = WEB_REMIX.toContext(locale, visitorData),
+                    target = LikeBody.Target(videoId),
+                ),
+            )
+        }
+
+    suspend fun removeFromLiked(videoId: String) =
+        httpClient.post("like/removelike") {
+            ytClient(WEB_REMIX, true)
+            setBody(
+                LikeBody(
+                    context = WEB_REMIX.toContext(locale, visitorData),
+                    target = LikeBody.Target(videoId),
+                ),
+            )
+        }
+
+    suspend fun likePlaylist(
+        playlistId: String,
+        like: Boolean,
+    ) = httpClient.post(if (like) "like/like" else "like/removelike") {
+        ytClient(WEB_REMIX, true)
+        setBody(
+            LikeBody(
+                context = WEB_REMIX.toContext(locale, visitorData),
+                target = LikeBody.Target(playlistId = playlistId),
+            ),
+        )
+    }
+
+    private suspend fun HttpClient.parallelDownload(
+        url: String,
+        path: Path,
+        fileSize: Long,
+        parallelDownloads: Int,
+        downloadBufferSize: Int,
+        maxRetries: Int,
+        onProgress: suspend (Float, Int) -> Unit,
+        onComplete: (Boolean, Throwable?) -> Unit,
+    ) {
+        val fileSystem = FileSystem.SYSTEM
+        val chunkSize = fileSize / parallelDownloads
+        val tempDir = path.parent?.let { it / "temp_chunks_${path.name}" } ?: throw IllegalArgumentException("Path has no parent")
+
+        try {
+            // Create temp directory
+            fileSystem.createDirectories(tempDir)
+            val tempFiles =
+                (0 until parallelDownloads).map { index ->
+                    tempDir / "chunk_$index.tmp"
+                }
+
+            // Download each chunk in parallel
+            coroutineScope {
+                val jobs =
+                    (0 until parallelDownloads).map { index ->
+                        val startByte = index * chunkSize
+                        val endByte = if (index == parallelDownloads - 1) fileSize - 1L else (index + 1L) * chunkSize - 1L
+
+                        launch {
+                            var attempt = 0
+                            var success = false
+
+                            while (attempt <= maxRetries && !success) {
+                                try {
+                                    if (attempt > 0) {
+                                        delay(500L * (1L shl (attempt - 1)).coerceAtMost(10000L))
+                                    }
+
+                                    prepareRequest {
+                                        url(url)
+                                        header("User-Agent", DOWNLOAD_USER_AGENT)
+                                        header("Accept", "*/*")
+                                        header("Range", "bytes=$startByte-$endByte")
+                                    }.execute { res ->
+                                        if (res.status.value != 206) {
+                                            throw IllegalStateException("Server returned ${res.status.value} instead of 206 for Range request")
+                                        }
+                                        val channel = res.bodyAsChannel()
+                                        fileSystem.sink(tempFiles[index]).buffer().use { sink ->
+                                            while (!channel.isClosedForRead) {
+                                                val packet = channel.readRemaining(downloadBufferSize.toLong())
+                                                while (!packet.exhausted()) {
+                                                    val bytes = packet.readByteArray()
+                                                    sink.write(bytes)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    success = true
+                                    Logger.d(TAG, "Chunk $index downloaded: $startByte-$endByte")
+                                } catch (e: Exception) {
+                                    Logger.e(TAG, "Chunk $index download failed: ${e.message}")
+                                    attempt++
+                                    if (attempt > maxRetries) {
+                                        throw e
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                // Wait for all chunks and track progress
+                var completedChunks = 0
+
+                // Simplified progress tracking - emit after each chunk completes
+                jobs.forEach { job ->
+                    launch {
+                        job.join()
+                        completedChunks++
+                        val downloaded = completedChunks * chunkSize
+                        val progress = downloaded.toFloat() / fileSize.toFloat()
+                        onProgress(progress, 0)
+                    }
+                }
+
+                // Wait for all to complete
+                jobs.forEach { it.join() }
+            }
+
+            // Merge all chunks into final file
+            Logger.d(TAG, "Merging chunks into $path")
+            fileSystem.sink(path).buffer().use { finalSink ->
+                tempFiles.forEach { tempFile ->
+                    if (fileSystem.exists(tempFile)) {
+                        fileSystem.source(tempFile).use { source ->
+                            finalSink.writeAll(source)
+                        }
+                        fileSystem.delete(tempFile)
+                    }
+                }
+            }
+
+            // Cleanup temp directory
+            fileSystem.delete(tempDir)
+
+            Logger.d(TAG, "Parallel download completed: $fileSize bytes")
+            onComplete(true, null)
+        } catch (e: Exception) {
+            Logger.e(TAG, "Parallel download failed: ${e.message}")
+            // Cleanup temp directory
+            try {
+                if (fileSystem.exists(tempDir)) {
+                    fileSystem.deleteRecursively(tempDir)
+                }
+            } catch (ignored: Exception) {
+                // Ignore cleanup errors
+            }
+            onComplete(false, e)
+        }
+    }
+
+    private suspend fun HttpClient.singleThreadedDownload(
+        url: String,
+        path: Path,
+        maxRetries: Int,
+        downloadBufferSize: Int,
+        onProgress: suspend (Float, Int) -> Unit,
+        onComplete: (Boolean, Throwable?) -> Unit,
+    ) {
+        val fileSystem = FileSystem.SYSTEM
+        var lastException: Throwable? = null
+        var downloadedBytes = 0L
+        var jobDone = 0
+
+        repeat(maxRetries + 1) { attempt ->
+            if (jobDone == 1) return@repeat
+
+            if (attempt > 0) {
+                try {
+                    if (fileSystem.exists(path)) {
+                        fileSystem.delete(path)
+                    }
+                } catch (e: IOException) {
+                    Logger.w(TAG, "singleThreadedDownload: $e")
+                }
+                downloadedBytes = 0L
+                val delayMs = (500L * (1 shl (attempt - 1))).coerceAtMost(10000L)
+                Logger.d(TAG, "Retry attempt $attempt after ${delayMs}ms delay")
+                delay(delayMs)
+            }
+
+            try {
+                val length =
+                    head(url) {
+                        header("User-Agent", DOWNLOAD_USER_AGENT)
+                    }.headers[HttpHeaders.ContentLength]?.toLong() ?: 0
+
+                coroutineScope {
+                    val downloadJob =
+                        launch {
+                            runCatching {
+                                prepareRequest {
+                                    url(url)
+                                    header("User-Agent", DOWNLOAD_USER_AGENT)
+                                    header("Accept", "*/*")
+                                }.execute { res ->
+                                    val channel = res.bodyAsChannel()
+                                    fileSystem.sink(path).buffer().use { sink ->
+                                        while (!channel.isClosedForRead) {
+                                            val packet = channel.readRemaining(downloadBufferSize.toLong())
+                                            while (!packet.exhausted()) {
+                                                val bytes = packet.readByteArray()
+                                                sink.write(bytes)
+                                                downloadedBytes += bytes.size
+                                            }
+                                        }
+                                    }
+                                }
+                            }.onSuccess {
+                                Logger.d(TAG, "Download completed: $downloadedBytes bytes")
+                                jobDone = 1
+                            }.onFailure { e ->
+                                Logger.e(TAG, "Download failed: ${e.message}")
+                                lastException = e
+                                jobDone = 1
+                            }
+                        }
+
+                    val emitJob =
+                        launch {
+                            var lastEmittedProgress = -1f
+                            while (jobDone < 1) {
+                                delay(200)
+                                if (length > 0) {
+                                    val progress = downloadedBytes.toFloat() / length
+                                    val progressDiff =
+                                        if (progress > lastEmittedProgress) {
+                                            progress - lastEmittedProgress
+                                        } else {
+                                            lastEmittedProgress - progress
+                                        }
+                                    if (progressDiff >= 0.01f || progress >= 1f) {
+                                        val elapsedSeconds = (downloadedBytes / 1024.0) / 200.0
+                                        val speed = if (elapsedSeconds > 0) (downloadedBytes / elapsedSeconds / 1024).toInt() else 0
+                                        lastEmittedProgress = progress
+                                        onProgress(progress, speed)
+                                    }
+                                }
+                            }
+                        }
+
+                    downloadJob.join()
+                    emitJob.cancel()
+                }
+            } catch (e: Exception) {
+                Logger.e(TAG, "Download attempt $attempt failed: ${e.message}")
+                lastException = e
+                if (attempt == maxRetries) {
+                    jobDone = 1
+                }
+            }
+        }
+
+        Logger.d(TAG, "Download finished: $downloadedBytes bytes")
+        val isSuccess = lastException == null && downloadedBytes > 0
+        onComplete(isSuccess, lastException)
+    }
+
+    suspend fun is403Url(url: String): Boolean {
+        return try {
+            return httpClient.head(url).status.value in 400..499
+        } catch (e: Exception) {
+            Logger.w(TAG, "is403Url: $e")
+            true
+        }
+    }
+
+}
+
+expect fun getCountry(): String
+
+expect fun getLanguage(): String

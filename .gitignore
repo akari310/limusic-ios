@@ -1,0 +1,31 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+/app/release/
+# Kotlin 2.0
+.kotlin/
+.idea
+
+#dev files
+ign.md
+.docs
+# Sentry Config File
+sentry.properties
+/composeApp/build/
+/composeApp/cache/
+/androidApp/build/
+/androidApp/cache/
+/lastfm/build/
+/lastfm-empty/build/

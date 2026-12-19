@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Idea or feature request
+    url: https://github.com/SimoHypers/limusic-android/discussions/categories/ideas
+    about: Post it in Ideas, where others can upvote it. Issues are for bugs.
+  - name: Question, or not sure it is a bug
+    url: https://github.com/SimoHypers/limusic-android/discussions/categories/q-a
+    about: Ask here, no form to fill in.
+  - name: Something wrong with the desktop app
+    url: https://github.com/SimoHypers/limusic/issues/new/choose
+    about: Windows, macOS and Linux bugs go to the desktop repo.
+  - name: Chat on Discord
+    url: https://discord.gg/jWWydPV3FF
+    about: Help, ideas and music talk with other Limusic users.

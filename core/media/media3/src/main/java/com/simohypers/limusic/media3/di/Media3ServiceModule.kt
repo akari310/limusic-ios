@@ -1,0 +1,705 @@
+package com.simohypers.limusic.media3.di
+
+import android.app.Activity
+import android.content.Context
+import android.content.Context.BIND_AUTO_CREATE
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.view.KeyEvent
+import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.DatabaseProvider
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.NoOpCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
+import androidx.media3.exoplayer.DefaultLoadControl.DEFAULT_MIN_BUFFER_MS
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.flac.FlacExtractor
+import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
+import androidx.media3.extractor.ogg.OggExtractor
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import com.simohypers.limusic.common.Config.CANVAS_CACHE
+import com.simohypers.limusic.common.Config.DOWNLOAD_CACHE
+import com.simohypers.limusic.common.Config.MAIN_PLAYER
+import com.simohypers.limusic.common.Config.PLAYER_CACHE
+import com.simohypers.limusic.common.Config.SERVICE_SCOPE
+import com.simohypers.limusic.common.MERGING_DATA_TYPE
+import com.simohypers.limusic.domain.data.player.HlsAudioFallbacks
+import com.simohypers.limusic.domain.data.player.LiveStreamRegistry
+import com.simohypers.limusic.domain.data.player.PlaybackRefusals
+import com.simohypers.limusic.domain.data.player.UnreachableStreams
+import com.simohypers.limusic.common.AudioFiles
+import com.simohypers.limusic.common.DownloadTwins
+import com.simohypers.limusic.common.Connectivity
+import com.simohypers.limusic.domain.extension.now
+import com.simohypers.limusic.domain.manager.DataStoreManager
+import com.simohypers.limusic.domain.mediaservice.handler.DownloadHandler
+import com.simohypers.limusic.domain.mediaservice.handler.MediaPlayerHandler
+import com.simohypers.limusic.domain.mediaservice.player.MediaPlayerInterface
+import com.simohypers.limusic.domain.repository.CacheRepository
+import com.simohypers.limusic.domain.repository.HomeRepository
+import com.simohypers.limusic.domain.repository.LocalPlaylistRepository
+import com.simohypers.limusic.domain.repository.PlaylistRepository
+import com.simohypers.limusic.domain.repository.SearchRepository
+import com.simohypers.limusic.domain.repository.SongRepository
+import com.simohypers.limusic.domain.repository.StreamRepository
+import com.simohypers.limusic.logger.Logger
+import com.simohypers.limusic.media3.cast.CastHandoffManager
+import com.simohypers.limusic.media3.cast.CastStreamResolver
+import com.simohypers.limusic.media3.exoplayer.CrossfadeExoPlayerAdapter
+import com.simohypers.limusic.media3.extension.isFullyCached
+import com.simohypers.limusic.media3.repository.CacheRepositoryImpl
+import com.simohypers.limusic.media3.service.SimpleMediaService
+import com.simohypers.limusic.media3.service.callback.SimpleMediaSessionCallback
+import com.simohypers.limusic.media3.service.download.DownloadUtils
+import com.simohypers.limusic.media3.service.mediasourcefactory.PlaybackLoadErrorPolicy
+import com.simohypers.limusic.media3.service.mediasourcefactory.LiveStreamDetectedException
+import com.simohypers.limusic.media3.service.mediasourcefactory.StreamRefusedException
+import com.simohypers.limusic.media3.service.mediasourcefactory.StreamUnreachableException
+import com.simohypers.limusic.media3.service.mediasourcefactory.MergingMediaSourceFactory
+import com.simohypers.limusic.media3.service.mediasourcefactory.DroppedVideos
+import com.simohypers.limusic.media3.service.mediasourcefactory.VideoDroppedException
+import com.simohypers.limusic.media3.service.mediasourcefactory.hasAudioOf
+import com.simohypers.limusic.media3.service.mediasourcefactory.liveStreamDataSourceFactory
+import com.simohypers.limusic.media3.utils.CoilBitmapLoader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.lastOrNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import org.koin.android.ext.koin.androidApplication
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.loadKoinModules
+import org.koin.core.qualifier.named
+import org.koin.dsl.module
+import com.simohypers.limusic.cast.initCast
+import com.simohypers.limusic.cast.wrapWithCastPlayer
+import java.io.IOException
+import java.net.Proxy
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Required repository first initialization
+ */
+@UnstableApi
+private val mediaServiceModule =
+    module {
+        // Service
+        // CoroutineScope for service
+        single<CoroutineScope>(
+            createdAtStart = true,
+            qualifier = named(SERVICE_SCOPE),
+        ) {
+            CoroutineScope(Dispatchers.Main + SupervisorJob())
+        }
+        // Cache
+        single<DatabaseProvider>(
+            createdAtStart = true,
+        ) {
+            provideDatabaseProvider(androidContext())
+        }
+        // Player Cache
+        single<SimpleCache>(qualifier = named(PLAYER_CACHE), createdAtStart = true) {
+            provideSimpleCache(
+                context = androidContext(),
+                cacheName = "exoplayer",
+                cacheSize = runBlocking { get<DataStoreManager>().maxSongCacheSize.first() },
+                databaseProvider = get<DatabaseProvider>(),
+            )
+        }
+        // Download Cache
+        single<SimpleCache>(qualifier = named(DOWNLOAD_CACHE), createdAtStart = true) {
+            provideSimpleCache(
+                context = androidContext(),
+                cacheName = "download",
+                cacheSize = -1,
+                databaseProvider = get<DatabaseProvider>(),
+            )
+        }
+        // Spotify Canvas Cache
+        single<SimpleCache>(qualifier = named(CANVAS_CACHE), createdAtStart = true) {
+            provideSimpleCache(
+                context = androidContext(),
+                cacheName = "spotifyCanvas",
+                cacheSize = -1,
+                databaseProvider = get<DatabaseProvider>(),
+            )
+        }
+        // DownloadUtils
+        single<DownloadHandler>(createdAtStart = true) {
+            DownloadUtils(
+                context = androidContext(),
+                playerCache = get(named(PLAYER_CACHE)),
+                downloadCache = get(named(DOWNLOAD_CACHE)),
+                dataStoreManager = get(),
+                databaseProvider = get(),
+                streamRepository = get(),
+                songRepository = get(),
+                lyricsCanvasRepository = get(),
+                proxy = provideProxy(get()),
+            )
+        }
+
+        // AudioAttributes
+        single<AudioAttributes>(createdAtStart = true) {
+            provideAudioAttributes()
+        }
+
+        single<MergingMediaSourceFactory>(createdAtStart = true) {
+            provideMergingMediaSource(
+                androidContext(),
+                get(named(DOWNLOAD_CACHE)),
+                get(named(PLAYER_CACHE)),
+                get(),
+                get(named(SERVICE_SCOPE)),
+                get(),
+            ).also { get<CoroutineScope>(named(SERVICE_SCOPE)).dropPlayerConnectionsOnNetworkChange() }
+        }
+
+        single<DefaultRenderersFactory>(createdAtStart = true) {
+            provideRendererFactory(androidContext())
+        }
+
+        // Player exposed for MediaSession + UI (video rendering via PlayerView/PlayerSurface).
+        // The adapter's ForwardingPlayer (delegating to the active ExoPlayer) is wrapped with
+        // Cast support in the full build; com.simohypers.limusic.cast no-ops back to the same instance
+        // in the FOSS build, so this stays the stable session-level player either way.
+        single<Player>(qualifier = named(MAIN_PLAYER)) {
+            val adapter = get<MediaPlayerInterface>() as CrossfadeExoPlayerAdapter
+            initCast(androidContext())
+            wrapWithCastPlayer(androidContext(), adapter.forwardingPlayer)
+        }
+
+        // CoilBitmapLoader
+        single<CoilBitmapLoader>(createdAtStart = true) {
+            provideCoilBitmapLoader(androidContext(), get(named(SERVICE_SCOPE)))
+        }
+
+        single<MediaPlayerInterface>(createdAtStart = true) {
+            CrossfadeExoPlayerAdapter(
+                context = androidContext(),
+                coroutineScope = get(named(SERVICE_SCOPE)),
+                dataStoreManager = get(),
+                mediaSourceFactory = get(),
+                audioAttributes = get(),
+                streamRepository = get(),
+                downloadCache = get<SimpleCache>(named(DOWNLOAD_CACHE)),
+            )
+        }
+
+        // Local ↔ Cast receiver handoff. No-op when wrapWithCastPlayer returned the plain
+        // ForwardingPlayer (FOSS build or no GMS on the device).
+        single<CastHandoffManager>(createdAtStart = true) {
+            CastHandoffManager(
+                adapter = get<MediaPlayerInterface>() as CrossfadeExoPlayerAdapter,
+                sessionPlayer = get(qualifier = named(MAIN_PLAYER)),
+                resolver = CastStreamResolver(get(), get()),
+                coroutineScope = get(qualifier = named(SERVICE_SCOPE)),
+            ).also { it.start() }
+        }
+
+        // MediaSession Callback for main player
+        single<MediaLibrarySession.Callback>(createdAtStart = true) {
+            SimpleMediaSessionCallback(
+                androidApplication(),
+                get<CoroutineScope>(named(SERVICE_SCOPE)),
+                get<MediaPlayerHandler>(),
+                get<SearchRepository>(),
+                get<SongRepository>(),
+                get<LocalPlaylistRepository>(),
+                get<PlaylistRepository>(),
+                get<HomeRepository>(),
+                get<StreamRepository>(),
+            )
+        }
+
+        single<CacheRepository>(createdAtStart = true) {
+            CacheRepositoryImpl(
+                playerCache = get(named(PLAYER_CACHE)),
+                downloadCache = get(named(DOWNLOAD_CACHE)),
+                canvasCache = get(named(CANVAS_CACHE)),
+            )
+        }
+    }
+
+@UnstableApi
+private fun provideResolvingDataSourceFactory(
+    context: Context,
+    cacheDataSourceFactory: CacheDataSource.Factory,
+    downloadCache: SimpleCache,
+    playerCache: SimpleCache,
+    dataStoreManager: DataStoreManager,
+    streamRepository: StreamRepository,
+    coroutineScope: CoroutineScope,
+): DataSource.Factory {
+    val chunkLength = 10 * 512 * 1024L
+    // Media id to the copy its read started on: two releases' files differ byte for byte, so a
+    // later chunk must not land in the other one.
+    val startedOn = ConcurrentHashMap<String, String>()
+
+    return ResolvingDataSource.Factory(cacheDataSourceFactory) { asked ->
+        // A song downloaded as another release's twin plays that release's copy.
+        val dataSpec =
+            asked.key
+                ?.let(DownloadTwins::saved)
+                ?.takeIf { it != asked.key && (it in AudioFiles.files.value || downloadCache.isFullyCached(it, 0L)) }
+                ?.let { asked.buildUpon().setKey(it).build() } ?: asked
+        asked.key?.let { key ->
+            val copy = dataSpec.key ?: key
+            if (asked.position == 0L) {
+                startedOn[key] = copy
+            } else if (startedOn[key].let { it != null && it != copy }) {
+                throw IOException("$key: the copy it played from is gone")
+            }
+        }
+        val mediaId = dataSpec.key ?: error("No media id")
+        val videoId = mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+        // A live broadcast reached a progressive source that was built before it was known to be
+        // live; failing it is what gets the track rebuilt as HLS — see LiveStreamDetectedException.
+        if (LiveStreamRegistry.isLive(videoId)) throw LiveStreamDetectedException(videoId)
+        Logger.d("Stream", mediaId)
+        Logger.d("Stream", mediaId.startsWith(MERGING_DATA_TYPE.VIDEO).toString())
+        // A play off the disk gets its watch-history ping from StreamRepository.takePlaybackPing.
+        // A download kept as an audio file plays from it, and streams once the file is gone. Left
+        // unbounded, unlike every other branch here, so neither cache keeps a copy
+        // (FLAG_IGNORE_CACHE_FOR_UNSET_LENGTH_REQUESTS in provideCacheDataSource).
+        if (mediaId == videoId) {
+            AudioFiles.files.value[mediaId]?.uri?.toUri()?.let { file ->
+                if (runCatching { context.contentResolver.openAssetFileDescriptor(file, "r")?.use { true } }.getOrNull() == true) {
+                    if (dataSpec.position == 0L) Logger.i("Stream", "$mediaId: audio from its file")
+                    return@Factory dataSpec.withUri(file)
+                }
+            }
+        }
+        if (downloadCache.isFullyCached(mediaId, dataSpec.position)) {
+            if (dataSpec.position == 0L) Logger.i("Stream", "$mediaId: audio from the download")
+            return@Factory dataSpec.subrange(dataSpec.uriPositionOffset, chunkLength)
+        }
+        if (playerCache.isFullyCached(mediaId, dataSpec.position)) {
+            if (dataSpec.position == 0L) Logger.i("Stream", "$mediaId: audio from the cache")
+            // Every byte is on disk right now, so CacheDataSource can serve this chunk
+            // without ever reaching upstream, and the bare media id is safe as the URI.
+            //
+            // It is only safe for ONE chunk though. A bare id has no scheme, so
+            // DefaultDataSource routes it to FileDataSource, not to OkHttp — the failure
+            // is FileNotFoundException (ERROR_CODE_IO_FILE_NOT_FOUND), which Media3 lists
+            // as non-retriable and which CrossfadeExoPlayerAdapter does not recover from
+            // either. Meanwhile CacheDataSource.read() walks span to span inside a single
+            // open() without consulting this resolver again, so an unbounded DataSpec
+            // would stake the whole remaining track on a snapshot taken here: one LRU
+            // eviction (precache and downloads write to playerCache concurrently) or one
+            // "clear cache" tap mid-song and playback dies with no way back.
+            // Capping to chunkLength forces a re-check at every chunk boundary, so a
+            // cache that shrinks under us falls back to resolving a real URL.
+            return@Factory dataSpec.subrange(dataSpec.uriPositionOffset, chunkLength)
+        }
+        // A downloaded track's video must never hold up its audio: on a network Android has not
+        // checked, or on any failure below, the track is rebuilt on the download alone.
+        val videoOfDownload = mediaId != videoId && downloadCache.hasAudioOf(videoId)
+
+        fun dropVideo(): Nothing {
+            DroppedVideos.drop(videoId)
+            throw VideoDroppedException(videoId)
+        }
+        if (videoOfDownload && !Connectivity.state.value.validated) dropVideo()
+        // Nothing to reach: fail now, before any lookup. The load retries every second until a
+        // network is back (PlaybackLoadErrorPolicy), so this has to cost nothing.
+        if (!Connectivity.state.value.hasNetwork) throw StreamUnreachableException(videoId)
+        var dataSpecReturn: DataSpec = dataSpec
+        var resolved = false
+        runBlocking(Dispatchers.IO) {
+            if (mediaId.contains(MERGING_DATA_TYPE.VIDEO)) {
+                val id = mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
+                streamRepository.getNewFormat(id).lastOrNull()?.let {
+                    val videoUrl = it.videoUrl
+                    if (videoUrl != null && it.expiredTime > now()) {
+                        Logger.d("Stream", videoUrl)
+                        Logger.d("Stream", "Video from format")
+                        val is403Url = streamRepository.is403Url(videoUrl).firstOrNull() != false
+                        Logger.d("Stream", "is 403 $is403Url")
+                        if (!is403Url) {
+                            dataSpecReturn = dataSpec.withUri(videoUrl.toUri()).subrange(dataSpec.uriPositionOffset, chunkLength)
+                            resolved = true
+                            return@runBlocking
+                        }
+                    }
+                }
+                streamRepository
+                    .getStream(
+                        dataStoreManager,
+                        id,
+                        isDownloading = false,
+                        isVideo = true,
+                    ).lastOrNull()
+                    ?.let {
+                        Logger.d("Stream", it)
+                        Logger.d("Stream", "Video")
+                        dataSpecReturn = dataSpec.withUri(it.toUri()).subrange(dataSpec.uriPositionOffset, chunkLength)
+                        resolved = true
+                    }
+            } else {
+                streamRepository.getNewFormat(mediaId).lastOrNull()?.let {
+                    val audioUrl = it.audioUrl
+                    if (audioUrl != null && it.expiredTime > now()) {
+                        Logger.d("Stream", audioUrl)
+                        Logger.d("Stream", "Audio from format")
+                        val is403Url = streamRepository.is403Url(audioUrl).firstOrNull() != false
+                        Logger.d("Stream", "is 403 $is403Url")
+                        if (!is403Url) {
+                            dataSpecReturn = dataSpec.withUri(audioUrl.toUri()).subrange(dataSpec.uriPositionOffset, chunkLength)
+                            resolved = true
+                            return@runBlocking
+                        }
+                    }
+                }
+                streamRepository
+                    .getStream(
+                        dataStoreManager,
+                        mediaId,
+                        isDownloading = false,
+                        isVideo = false,
+                    ).lastOrNull()
+                    ?.let {
+                        Logger.d("Stream", it)
+                        Logger.d("Stream", "Audio")
+                        dataSpecReturn = dataSpec.withUri(it.toUri()).subrange(dataSpec.uriPositionOffset, chunkLength)
+                        resolved = true
+                    }
+            }
+        }
+        // getStream above is where a live broadcast is first recognised. Its HLS playlist URL must
+        // not be read as a file, so this source fails and the track is rebuilt as HLS. The same goes
+        // for a song whose files are cut off and whose audio plays from HLS segments (#802).
+        if (LiveStreamRegistry.isLive(videoId) || HlsAudioFallbacks.isActive(videoId)) throw LiveStreamDetectedException(videoId)
+        if (!resolved) {
+            if (videoOfDownload) dropVideo()
+            PlaybackRefusals.reasonFor(videoId)?.let { throw StreamRefusedException(videoId, it) }
+            if (videoId in UnreachableStreams) throw StreamUnreachableException(videoId)
+            Logger.e("Stream", "Failed to resolve stream URL for $mediaId")
+            throw java.io.IOException("Failed to resolve stream URL for $mediaId")
+        }
+        if (dataSpec.position == 0L) Logger.i("Stream", "$mediaId: audio from the network")
+        return@Factory dataSpecReturn
+    }
+}
+
+@UnstableApi
+private fun provideExtractorFactory(): ExtractorsFactory =
+    ExtractorsFactory {
+        arrayOf(
+            FlacExtractor(
+                FlacExtractor.FLAG_DISABLE_ID3_METADATA,
+            ),
+            MatroskaExtractor(
+                DefaultSubtitleParserFactory(),
+            ),
+            FragmentedMp4Extractor(
+                DefaultSubtitleParserFactory(),
+            ),
+            Mp4Extractor(
+                DefaultSubtitleParserFactory(),
+            ),
+            // A download kept as an .opus file, or moved back into the cache from one.
+            OggExtractor(),
+        )
+    }
+
+@UnstableApi
+private fun provideMediaSourceFactory(
+    context: Context,
+    downloadCache: SimpleCache,
+    playerCache: SimpleCache,
+    streamRepository: StreamRepository,
+    dataStoreManager: DataStoreManager,
+    coroutineScope: CoroutineScope,
+): DefaultMediaSourceFactory =
+    DefaultMediaSourceFactory(
+        provideResolvingDataSourceFactory(
+            context,
+            provideCacheDataSource(
+                downloadCache,
+                playerCache,
+                context,
+                provideProxy(dataStoreManager),
+            ),
+            downloadCache,
+            playerCache,
+            dataStoreManager,
+            streamRepository,
+            coroutineScope,
+        ),
+        provideExtractorFactory(),
+    ).setLoadErrorHandlingPolicy(PlaybackLoadErrorPolicy(downloadCache))
+
+/** The proxy the user configured, for every HTTP source the player opens. */
+private fun provideProxy(dataStoreManager: DataStoreManager): Proxy? =
+    dataStoreManager.getJVMProxy()?.let {
+        Proxy(
+            when (it.type) {
+                DataStoreManager.ProxyType.PROXY_TYPE_HTTP -> Proxy.Type.HTTP
+                DataStoreManager.ProxyType.PROXY_TYPE_SOCKS -> Proxy.Type.SOCKS
+            },
+            java.net.InetSocketAddress(it.host, it.port),
+        )
+    }
+
+/**
+ * HLS for live broadcasts. The playlist placeholder is resolved through the same getStream every
+ * other track uses, which answers with the broadcast's HLS playlist once it knows the video is live.
+ */
+@UnstableApi
+private fun provideLiveStreamMediaSourceFactory(
+    context: Context,
+    streamRepository: StreamRepository,
+    dataStoreManager: DataStoreManager,
+): HlsMediaSource.Factory =
+    HlsMediaSource.Factory(
+        liveStreamDataSourceFactory(provideHttpDataSourceFactory(context, provideProxy(dataStoreManager))) { videoId ->
+            runBlocking(Dispatchers.IO) {
+                streamRepository
+                    .getStream(
+                        dataStoreManager,
+                        videoId,
+                        isDownloading = false,
+                        isVideo = false,
+                    ).lastOrNull()
+            }
+        },
+    )
+
+@OptIn(UnstableApi::class)
+private fun provideMergingMediaSource(
+    context: Context,
+    downloadCache: SimpleCache,
+    playerCache: SimpleCache,
+    streamRepository: StreamRepository,
+    coroutineScope: CoroutineScope,
+    dataStoreManager: DataStoreManager,
+): MergingMediaSourceFactory =
+    MergingMediaSourceFactory(
+        provideMediaSourceFactory(
+            context,
+            downloadCache,
+            playerCache,
+            streamRepository,
+            dataStoreManager,
+            coroutineScope,
+        ),
+        provideLiveStreamMediaSourceFactory(context, streamRepository, dataStoreManager),
+        dataStoreManager,
+        downloadCache,
+    )
+
+@UnstableApi
+private fun provideRendererFactory(context: Context): DefaultRenderersFactory =
+    object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean,
+        ): AudioSink =
+            DefaultAudioSink
+                .Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessorChain(
+                    DefaultAudioSink.DefaultAudioProcessorChain(
+                        emptyArray(),
+                        SilenceSkippingAudioProcessor(
+                            2_000_000,
+                            (20_000 / 2_000_000).toFloat(),
+                            2_000_000,
+                            0,
+                            256,
+                        ),
+                        SonicAudioProcessor(),
+                    ),
+                ).build()
+    }
+
+@UnstableApi
+private fun provideCacheDataSource(
+    downloadCache: SimpleCache,
+    playerCache: SimpleCache,
+    context: Context,
+    proxy: Proxy? = null,
+): CacheDataSource.Factory =
+    CacheDataSource
+        .Factory()
+        .setCache(downloadCache)
+        .setUpstreamDataSourceFactory(
+            CacheDataSource
+                .Factory()
+                .setCache(playerCache)
+                .setUpstreamDataSourceFactory(provideHttpDataSourceFactory(context, proxy))
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_FOR_UNSET_LENGTH_REQUESTS),
+        ).setCacheWriteDataSinkFactory(null)
+        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR or CacheDataSource.FLAG_IGNORE_CACHE_FOR_UNSET_LENGTH_REQUESTS)
+
+/**
+ * The one OkHttp client under every player source: behind the user's proxy, with header logging.
+ * Fifteen seconds without a byte is a dead connection (a Wi-Fi left behind in another room), and
+ * the load is better off retried on whatever network the phone has now.
+ */
+private var playerHttp: OkHttpClient? = null
+
+private fun playerHttpClient(proxy: Proxy?): OkHttpClient =
+    playerHttp ?: OkHttpClient
+        .Builder()
+        .connectTimeout(15.seconds)
+        .readTimeout(15.seconds)
+        .proxy(proxy)
+        .addInterceptor(
+            HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.HEADERS },
+        ).build()
+        .also { playerHttp = it }
+
+/**
+ * Back online, or moved to another network: every player read in flight is on the old one, where it
+ * would sit until its timeout. Cancelled, it is retried at once (PlaybackLoadErrorPolicy) on the new
+ * one, from the byte it had reached.
+ */
+private fun CoroutineScope.dropPlayerConnectionsOnNetworkChange() =
+    // Off the main thread, which the service scope is on: closing a TLS socket writes to it, and
+    // Android kills the app for network I/O on the main thread.
+    launch(Dispatchers.IO) {
+        Connectivity.reconnects().collect {
+            playerHttp?.run {
+                dispatcher.cancelAll()
+                connectionPool.evictAll()
+            }
+        }
+    }
+
+@UnstableApi
+private fun provideHttpDataSourceFactory(
+    context: Context,
+    proxy: Proxy?,
+): DataSource.Factory =
+    DefaultDataSource.Factory(
+        context,
+        OkHttpDataSource.Factory(playerHttpClient(proxy)),
+    )
+
+@UnstableApi
+private fun provideLoadControl(): LoadControl =
+    DefaultLoadControl
+        .Builder()
+        .setBufferDurationsMs(
+            DEFAULT_MIN_BUFFER_MS * 4,
+            DEFAULT_MAX_BUFFER_MS * 4,
+            // bufferForPlaybackMs=
+            0,
+            // bufferForPlaybackAfterRebufferMs=
+            0,
+        ).build()
+
+@UnstableApi
+private fun provideAudioAttributes(): AudioAttributes =
+    AudioAttributes
+        .Builder()
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .setUsage(C.USAGE_MEDIA)
+        .build()
+
+@UnstableApi
+private fun provideDatabaseProvider(context: Context) = StandaloneDatabaseProvider(context)
+
+@UnstableApi
+private fun provideSimpleCache(
+    context: Context,
+    cacheName: String,
+    cacheSize: Int = -1,
+    databaseProvider: DatabaseProvider,
+) = SimpleCache(
+    context.filesDir.resolve(cacheName),
+    when (cacheSize) {
+        -1 -> NoOpCacheEvictor()
+        else -> LeastRecentlyUsedCacheEvictor(cacheSize * 1024 * 1024L)
+    },
+    databaseProvider,
+)
+
+@UnstableApi
+private fun provideCoilBitmapLoader(
+    context: Context,
+    coroutineScope: CoroutineScope,
+): CoilBitmapLoader = CoilBitmapLoader(context, coroutineScope)
+
+@OptIn(UnstableApi::class)
+fun loadMediaService() {
+    loadKoinModules(mediaServiceModule)
+}
+
+@OptIn(UnstableApi::class)
+fun startService(
+    context: Context,
+    serviceConnection: ServiceConnection,
+) {
+    val intent = Intent(context, SimpleMediaService::class.java)
+    try {
+        context.startService(intent)
+    } catch (e: IllegalStateException) {
+        // BackgroundServiceStartNotAllowedException (Android 12+)
+        ContextCompat.startForegroundService(context, intent)
+    }
+    context.bindService(intent, serviceConnection, BIND_AUTO_CREATE)
+    Logger.d("Service", "Service started")
+}
+
+/**
+ * A media button `play` for the playback service, the intent Media3's own notification sends. Started
+ * as a foreground service it also starts the app, and with nothing loaded it resumes the saved queue
+ * (onPlaybackResumption). Only send it when there is something to play: a start that never plays
+ * misses the foreground deadline.
+ */
+@OptIn(UnstableApi::class)
+fun playButtonIntent(context: Context): Intent =
+    Intent(Intent.ACTION_MEDIA_BUTTON, null, context, SimpleMediaService::class.java)
+        .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
+
+@OptIn(UnstableApi::class)
+fun stopService(context: Context) {
+    context.stopService(Intent(context, SimpleMediaService::class.java))
+}
+
+@OptIn(UnstableApi::class)
+fun setServiceActivitySession(
+    context: Context,
+    cls: Class<out Activity>,
+    musicService: IBinder?,
+) {
+    (musicService as? SimpleMediaService.MusicBinder)?.setActivitySession(context, cls)
+}

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="liked">Liked</string>
+    <string name="like">Like</string>
+    <string name="radio">Radio</string>
+    <string name="repeat_one">Repeat One</string>
+    <string name="repeat_all">Repeat All</string>
+    <string name="repeat_off">Repeat Off</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="dynamic_shuffle">Dynamic shuffle</string>
+    <string name="notification_channel_name" translatable="false">Playback</string>
+    <string name="home">Home</string>
+    <string name="search">Search</string>
+    <string name="library">Library</string>
+    <string name="available_online">Available online</string>
+    <string name="songs">Songs</string>
+    <string name="favorites">Favorites</string>
+    <string name="playlists">Playlists</string>
+    <string name="track">track(s)</string>
+    <string name="download">Download</string>
+    <string name="downloaded">Downloaded</string>
+    <string name="view_count">%1$s views</string>
+    <string name="song">Song</string>
+    <plurals name="n_song">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="downloads_finished">
+        <item quantity="one">%d song downloaded</item>
+        <item quantity="other">%d songs downloaded</item>
+    </plurals>
+    <plurals name="downloads_failed">
+        <item quantity="one">%d couldn\'t download</item>
+        <item quantity="other">%d couldn\'t download</item>
+    </plurals>
+    <string name="downloads_paused_title">Downloads paused</string>
+    <string name="download_failed_song">Couldn\'t download %1$s</string>
+    <plurals name="downloads_failed_more">
+        <item quantity="one">and %d more</item>
+        <item quantity="other">and %d more</item>
+    </plurals>
+    <string name="download_error_youtube">YouTube said: %1$s</string>
+    <string name="download_error_network">The connection dropped</string>
+    <string name="download_error_no_stream">YouTube gave no stream for it</string>
+    <string name="download_error_http">The server answered %1$d</string>
+    <string name="download_error_storage">The phone is out of storage</string>
+    <string name="download_error_unknown">Unknown error</string>
+    <string name="downloads_progress">Downloading %1$d of %2$d</string>
+    <string name="downloads_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="downloads_waiting_network">Waiting for a connection</string>
+    <string name="link_playing_on">Playing on %1$s</string>
+    <!-- Home-screen widget (androidApp). Kept here, with the other media surfaces' strings, because the
+         widget's manifest label and picker description have to be Android resources. -->
+    <string name="widget_name">Now playing</string>
+    <string name="widget_description">Play, pause and skip from the home screen</string>
+    <string name="widget_nothing_playing">Nothing playing</string>
+    <string name="widget_pick_something">Tap to find something to play</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_next">Next</string>
+    <string name="widget_previous">Previous</string>
+</resources>
