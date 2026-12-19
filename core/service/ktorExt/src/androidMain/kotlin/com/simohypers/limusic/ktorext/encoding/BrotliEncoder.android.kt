@@ -28,3 +28,5 @@ object BrotliEncoder : ContentEncoder {
 }
 
 actual fun createBrotliEncoder(): ContentEncoder = BrotliEncoder
+
+actual val isBrotliSupported: Boolean = true

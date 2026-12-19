@@ -5,7 +5,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
 import kotlin.coroutines.CoroutineContext
 
-/** No native Brotli decoder is wired on iOS; nothing registers this encoder there. */
+/** No native Brotli decoder is wired on iOS; [isBrotliSupported] keeps it out of Accept-Encoding. */
 private object UnsupportedBrotliEncoder : ContentEncoder {
     override val name: String = "br"
 
@@ -26,3 +26,5 @@ private object UnsupportedBrotliEncoder : ContentEncoder {
 }
 
 actual fun createBrotliEncoder(): ContentEncoder = UnsupportedBrotliEncoder
+
+actual val isBrotliSupported: Boolean = false
