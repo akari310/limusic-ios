@@ -8,17 +8,25 @@ import coil3.disk.DiskCache
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import com.simohypers.limusic.common.AppIdentity
+import com.simohypers.limusic.common.Config
 import com.simohypers.limusic.data.di.loader.loadAllModules
 import com.simohypers.limusic.di.viewModelModule
+import com.simohypers.limusic.domain.mediaservice.handler.DownloadHandler
+import com.simohypers.limusic.domain.repository.CacheRepository
 import com.simohypers.limusic.lastfm.configLastfm
 import com.simohypers.limusic.logger.Logger
 import com.simohypers.limusic.utils.NetworkFirstInterceptor
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.setUnhandledExceptionHook
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okio.FileSystem
 import org.koin.core.context.loadKoinModules
 import org.koin.core.context.startKoin
+import org.koin.core.qualifier.named
+import org.koin.dsl.module
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSHomeDirectory
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
@@ -78,6 +86,16 @@ fun initIosApp() {
     bootLog("stage 2: before startKoin")
     try {
         startKoin {
+            // Android gets these from the Media3 service module; iOS runs in-process and has no Media3.
+            loadKoinModules(
+                module {
+                    single<CoroutineScope>(qualifier = named(Config.SERVICE_SCOPE), createdAtStart = true) {
+                        CoroutineScope(SupervisorJob() + Dispatchers.Main)
+                    }
+                    single<CacheRepository> { IosCacheRepository() }
+                    single<DownloadHandler> { IosDownloadHandler() }
+                },
+            )
             loadAllModules(
                 AppIdentity(
                     applicationId = "com.simohypers.limusic",
