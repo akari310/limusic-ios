@@ -25,10 +25,11 @@ compose.resources {
 }
 
 kotlin {
-    iosArm64()
-    iosArm64().binaries.framework {
-        baseName = ComposeApp
-        isStatic = true
+    iosArm64 {
+        binaries.framework {
+            baseName = "ComposeApp"
+            isStatic = true
+        }
     }
     compilerOptions {
         freeCompilerArgs.add("-Xwhen-guards")
@@ -58,7 +59,11 @@ kotlin {
             implementation(koinBom)
             implementation(libs.commons.io)
         }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
+        }
         androidMain.dependencies {
+            implementation(libs.ktor.client.cio)
             api(project.dependencies.platform(libs.koin.bom))
             api(libs.koin.android)
             implementation(libs.koin.androidx.compose)
@@ -123,7 +128,6 @@ kotlin {
             api(libs.kmpalette.core)
             api(libs.kmpalette.network)
             implementation(libs.materialkolor)
-            implementation(libs.ktor.client.cio)
 
             // DataStore
             implementation(libs.datastore.preferences)

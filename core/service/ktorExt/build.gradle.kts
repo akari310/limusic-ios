@@ -36,7 +36,6 @@ kotlin {
                 implementation(libs.kotlin.stdlib)
                 // Add KMP dependencies here
                 api(libs.ktor.client.core)
-                api(libs.ktor.client.cio)
                 implementation(libs.ktor.client.encoding)
             }
         }
@@ -53,6 +52,7 @@ kotlin {
                 // commonMain by default and will correctly pull the Android artifacts of any KMP
                 // dependencies declared in commonMain.
                 implementation(libs.ktor.client.okhttp)
+                api(libs.ktor.client.cio)
                 implementation(libs.brotli.dec)
             }
         }

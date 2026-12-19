@@ -92,6 +92,7 @@ kotlin {
 
 dependencies {
     add("kspAndroid", libs.room.compiler)
+    add("kspIosArm64", libs.room.compiler)
 }
 
 tasks.withType<CompileArtProfileTask> {
