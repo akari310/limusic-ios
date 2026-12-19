@@ -1,6 +1,7 @@
 package com.simohypers.limusic.kotlinytmusicscraper
 
 import platform.Foundation.NSLocale
+import platform.Foundation.currentLocale
 
 private fun localeParts(): List<String> =
     NSLocale.currentLocale.localeIdentifier.split('_', '-', '@').filter { it.isNotEmpty() }

@@ -4,7 +4,10 @@ import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import okio.ByteString.Companion.encodeUtf8
 
-fun ByteArray.toHex(): String = joinToString(separator = "") { eachByte -> "%02x".format(eachByte) }
+fun ByteArray.toHex(): String =
+    joinToString(separator = "") { eachByte ->
+        (eachByte.toInt() and 0xFF).toString(16).padStart(2, '0')
+    }
 
 fun sha1(str: String): String = str.encodeUtf8().sha1().hex()
 

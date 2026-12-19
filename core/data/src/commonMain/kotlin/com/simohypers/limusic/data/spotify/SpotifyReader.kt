@@ -29,6 +29,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import kotlin.concurrent.Volatile
 import okio.Buffer
 
 // Reading a Spotify library without Spotify's Web API (desktop's `src-tauri/src/spotify.rs`).
