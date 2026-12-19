@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.common.DownloadTwins
 import com.simohypers.limusic.data.db.MusicDatabase
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
@@ -15,7 +16,6 @@ import com.simohypers.limusic.kotlinytmusicscraper.YouTube
 import com.simohypers.limusic.kotlinytmusicscraper.models.YouTubeLocale
 import com.simohypers.limusic.logger.Logger
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
@@ -118,7 +118,7 @@ internal class CommonRepositoryImpl(
                         // lookups one way and streams the other until a restart. Settings says
                         // "restart to apply", as on desktop. No host is no proxy.
                         if (usingProxy && data.host.isNotBlank()) {
-                            withContext(Dispatchers.IO) {
+                            withContext(ioDispatcher) {
                                 // Set SOCKS proxy authenticator if credentials are provided
                                 if (data.type == DataStoreManager.ProxyType.PROXY_TYPE_SOCKS &&
                                     data.username.isNotEmpty() && data.password.isNotEmpty()
@@ -182,7 +182,7 @@ internal class CommonRepositoryImpl(
     override fun getAllRecentData(): Flow<List<RecentlyType>> =
         flow {
             emit(localDataSource.getAllRecentData())
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun unsyncedLibrary(): Flow<Set<String>> = librarySync.keys()
 
@@ -204,7 +204,7 @@ internal class CommonRepositoryImpl(
         ) { favorite, followed, mostPlayed, downloaded ->
             LibraryOverview(favorite, followed, mostPlayed, downloaded)
         }.distinctUntilChanged()
-            .flowOn(Dispatchers.IO)
+            .flowOn(ioDispatcher)
 
     private fun collectionPreview(
         count: Flow<Int>,
@@ -213,26 +213,26 @@ internal class CommonRepositoryImpl(
 
     // Notifications
     override suspend fun insertNotification(notificationEntity: NotificationEntity) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.insertNotification(notificationEntity)
         }
 
     override suspend fun getAllNotifications(): Flow<List<NotificationEntity>?> =
         flow {
             emit(localDataSource.getAllNotification())
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun isNotificationExists(link: String): Boolean =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.countNotificationByLink(link) > 0
         }
 
     override suspend fun deleteNotification(id: Long) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.deleteNotification(id)
         }
 
-    override suspend fun clearNotifications() = withContext(Dispatchers.IO) { localDataSource.deleteAllNotifications() }
+    override suspend fun clearNotifications() = withContext(ioDispatcher) { localDataSource.deleteAllNotifications() }
 
     override suspend fun writeTextToFile(
         text: String,
@@ -257,7 +257,7 @@ internal class CommonRepositoryImpl(
         url: String,
         packageName: String,
     ): CookieItem =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             return@withContext getCookies(
                 url,
                 packageName,

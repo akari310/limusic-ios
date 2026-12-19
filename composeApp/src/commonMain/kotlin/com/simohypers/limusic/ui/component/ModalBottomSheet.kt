@@ -23,6 +23,8 @@ import androidx.compose.runtime.produceState
 import com.simohypers.limusic.ui.icon.ArrowForwardIos
 import limusic.composeapp.generated.resources.go_to_artist
 import com.simohypers.limusic.ui.theme.rounded
+import com.simohypers.limusic.utils.formatOneDecimal
+import com.simohypers.limusic.utils.formatThousands
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -311,8 +313,8 @@ fun InfoPlayerBottomSheet(
             val info = screenDataState.songInfoData
             val about =
                 listOfNotNull(
-                    info?.viewCount?.let { stringResource(Res.string.song_info_plays) to "%,d".format(it) },
-                    info?.like?.let { stringResource(Res.string.song_info_likes) to "%,d".format(it) },
+                    info?.viewCount?.let { stringResource(Res.string.song_info_plays) to formatThousands(it.toLong()) },
+                    info?.like?.let { stringResource(Res.string.song_info_likes) to formatThousands(it.toLong()) },
                     info?.uploadDate?.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.song_info_uploaded) to it },
                 )
             val stream =
@@ -1320,7 +1322,7 @@ fun PlaybackSpeedPitchBottomSheet(
                             )
                         }
                         Text(
-                            text = "x${String.format("%.1f", playbackSpeed)}",
+                            text = "x${formatOneDecimal(playbackSpeed.toDouble())}",
                             style = typo().titleMedium,
                             color = rememberSurfaceDarkColors().subtitle,
                             modifier = Modifier.widthIn(min = 60.dp),

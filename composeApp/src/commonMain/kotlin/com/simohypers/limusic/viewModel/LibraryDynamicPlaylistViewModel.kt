@@ -1,5 +1,6 @@
 package com.simohypers.limusic.viewModel
 
+import com.simohypers.limusic.common.ioDispatcher
 import androidx.lifecycle.viewModelScope
 import com.simohypers.limusic.common.DownloadTwins
 import com.simohypers.limusic.common.Config
@@ -134,7 +135,7 @@ class LibraryDynamicPlaylistViewModel(
                 } else {
                     songRepository.downloadedVideoIds().distinctUntilChanged().map { cacheRepository.getCacheSize(Config.DOWNLOAD_CACHE) }
                 }
-            }.flowOn(Dispatchers.IO)
+            }.flowOn(ioDispatcher)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     private fun <K, T> reread(

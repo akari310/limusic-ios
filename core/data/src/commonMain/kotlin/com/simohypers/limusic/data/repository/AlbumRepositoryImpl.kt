@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.extension.getFullDataFromDB
 import com.simohypers.limusic.data.mapping.toAlbumsResult
@@ -30,12 +31,12 @@ internal class AlbumRepositoryImpl(
     override fun getAllAlbums(limit: Int): Flow<List<AlbumEntity>> =
         flow {
             emit(localDataSource.getAllAlbums(limit))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getAlbum(id: String): Flow<AlbumEntity?> =
         flow {
             emit(localDataSource.getAlbum(id))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getAlbumAsFlow(id: String) = localDataSource.getAlbumAsFlow(id)
 
@@ -49,12 +50,12 @@ internal class AlbumRepositoryImpl(
                     )
                 },
             )
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun insertAlbum(albumEntity: AlbumEntity) =
         flow {
             emit(localDataSource.insertAlbum(albumEntity))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun updateAlbumLiked(
         albumId: String,
@@ -70,7 +71,7 @@ internal class AlbumRepositoryImpl(
             }
             val written =
                 album?.audioPlaylistId?.takeIf { it.isNotEmpty() }?.let { playlistId ->
-                    withContext(Dispatchers.IO) { youTube.likePlaylist(playlistId, likeStatus == 1) }
+                    withContext(ioDispatcher) { youTube.likePlaylist(playlistId, likeStatus == 1) }
                 }
             if (written?.isSuccess != true) {
                 Logger.w(TAG, "Album save on YouTube failed: ${written?.exceptionOrNull()?.message ?: "no audio playlist"}")
@@ -82,7 +83,7 @@ internal class AlbumRepositoryImpl(
         }
 
     override suspend fun getLibraryAlbums(): List<AlbumsResult>? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             youTube.wholeLibrary(LIBRARY_ALBUMS)?.cards?.mapNotNull { it.toLibraryAlbum() }?.distinctBy { it.browseId }
         }
 
@@ -113,12 +114,12 @@ internal class AlbumRepositoryImpl(
     }
 
     override suspend fun insertFollowedArtistSingleAndAlbum(followedArtistSingleAndAlbum: FollowedArtistSingleAndAlbum) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.insertFollowedArtistSingleAndAlbum(followedArtistSingleAndAlbum)
         }
 
     override suspend fun deleteFollowedArtistSingleAndAlbum(channelId: String) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.deleteFollowedArtistSingleAndAlbum(channelId)
         }
 
@@ -129,12 +130,12 @@ internal class AlbumRepositoryImpl(
                     localDataSource.getAllFollowedArtistSingleAndAlbums(limit, offset)
                 }
             emit(list)
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun getFollowedArtistSingleAndAlbum(channelId: String): Flow<FollowedArtistSingleAndAlbum?> =
         flow {
             emit(localDataSource.getFollowedArtistSingleAndAlbum(channelId))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getAlbumData(browseId: String): Flow<Resource<AlbumBrowse>> =
         flow {
@@ -150,7 +151,7 @@ internal class AlbumRepositoryImpl(
                         emit(Resource.Error(e.message.toString()))
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getAlbumMore(
         browseId: String,
@@ -178,5 +179,5 @@ internal class AlbumRepositoryImpl(
                         emit(null)
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 }

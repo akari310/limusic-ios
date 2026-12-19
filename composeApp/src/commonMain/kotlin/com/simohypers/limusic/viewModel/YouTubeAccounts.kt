@@ -1,5 +1,6 @@
 package com.simohypers.limusic.viewModel
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.common.Config
 import com.simohypers.limusic.domain.data.entities.GoogleAccountEntity
 import com.simohypers.limusic.domain.data.model.account.AccountInfo
@@ -51,7 +52,7 @@ class YouTubeAccounts(
     private val accountRepository: AccountRepository,
     private val commonRepository: CommonRepository,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     // One change at a time: a switch racing a sign-out would leave the transport on one account
     // and the rows on another.

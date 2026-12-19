@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.di
 
+import com.simohypers.limusic.common.ioDispatcher
 import DatabaseDao
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -12,7 +13,6 @@ import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.db.getDatabaseBuilder
 import com.simohypers.limusic.domain.manager.DataStoreManager
 import com.simohypers.limusic.kotlinytmusicscraper.YouTube
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import org.koin.dsl.module
 import com.simohypers.limusic.common.AppIdentity
@@ -34,7 +34,7 @@ val databaseModule =
                 get<Converters>()
             )
                 .setDriver(BundledSQLiteDriver())
-                .setQueryCoroutineContext(Dispatchers.IO)
+                .setQueryCoroutineContext(ioDispatcher)
                 .build()
         }
         // DatabaseDao

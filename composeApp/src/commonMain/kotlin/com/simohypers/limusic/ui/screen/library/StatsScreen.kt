@@ -143,15 +143,15 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
-import java.time.DayOfWeek
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.time.format.TextStyle
-import java.util.Locale
+import com.simohypers.limusic.utils.epochSecsToLocalDate
+import com.simohypers.limusic.utils.formatDateFull
+import com.simohypers.limusic.utils.formatDateLong
+import com.simohypers.limusic.utils.formatDateMedium
+import com.simohypers.limusic.utils.formatHourShort
+import com.simohypers.limusic.utils.formatMonthYear
+import com.simohypers.limusic.utils.formatThousands
+import com.simohypers.limusic.utils.weekdayName
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.round
 
@@ -322,29 +322,22 @@ private fun listened(secs: Long): String {
     }
 }
 
-private fun num(n: Number) = "%,d".format(n.toLong())
+private fun num(n: Number) = formatThousands(n.toLong())
 
-private fun localDate(epochSecs: Long) = Instant.ofEpochSecond(epochSecs).atZone(ZoneId.systemDefault()).toLocalDate()
-
-private fun kotlinx.datetime.LocalDate.toJava() = LocalDate.of(year, month.ordinal + 1, day)
+private fun Double.toDegrees(): Double = this * 180.0 / PI
 
 private fun date(
     d: LocalDate,
     monthly: Boolean,
-): String =
-    if (monthly) {
-        DateTimeFormatter.ofPattern("LLLL yyyy", Locale.getDefault()).format(d)
-    } else {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(d)
-    }
+): String = if (monthly) formatMonthYear(d) else formatDateMedium(d)
 
-private fun hour(h: Int) = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(LocalTime.of(h % 24, 0))
+private fun hour(h: Int) = formatHourShort(h)
 
 /** [day] counted from 0 = Sunday. */
 private fun weekday(
     day: Int,
-    style: TextStyle,
-) = DayOfWeek.of(if (day == 0) 7 else day).getDisplayName(style, Locale.getDefault()).replaceFirstChar { it.titlecase() }
+    full: Boolean,
+) = weekdayName(day, full)
 
 @Composable
 private fun Hero(
@@ -365,7 +358,7 @@ private fun Hero(
                 StatsRange.ALL ->
                     stringResource(
                         Res.string.stats_listened_all,
-                        DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).format(localDate(s.firstAt ?: 0)),
+                        formatDateLong(epochSecsToLocalDate(s.firstAt ?: 0)),
                     )
             },
             style = typo().bodyMedium,
@@ -475,9 +468,9 @@ private fun Activity(s: ListeningStats) {
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                 val b = picked?.let(s.bars::getOrNull)
                 if (b != null) {
-                    val d = b.date.toJava()
+                    val d = b.date
                     Fact(
-                        if (s.monthly) date(d, true) else DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).format(d),
+                        if (s.monthly) date(d, true) else formatDateFull(d),
                         listened(b.secs),
                         null,
                         Modifier.weight(1f),
@@ -492,7 +485,7 @@ private fun Activity(s: ListeningStats) {
                     if (peak != null) {
                         Fact(
                             stringResource(if (s.monthly) Res.string.stats_busiest_month else Res.string.stats_busiest_day),
-                            date(peak.date.toJava(), s.monthly),
+                            date(peak.date, s.monthly),
                             listened(peak.secs),
                             Modifier.weight(1f),
                         )
@@ -504,7 +497,7 @@ private fun Activity(s: ListeningStats) {
         val empty = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
         val lit = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
         // The bars as words for a screen reader, empty periods included.
-        val spoken = s.bars.map { "${date(it.date.toJava(), s.monthly)}: ${listened(it.secs)}" }.joinToString(", ")
+        val spoken = s.bars.map { "${date(it.date, s.monthly)}: ${listened(it.secs)}" }.joinToString(", ")
         val touch =
             if (s.plays > 0 && s.bars.isNotEmpty()) {
                 Modifier
@@ -545,12 +538,12 @@ private fun Activity(s: ListeningStats) {
         if (s.bars.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 Text(
-                    date(s.bars.first().date.toJava(), s.monthly),
+                    date(s.bars.first().date, s.monthly),
                     style = typo().labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                Text(date(s.bars.last().date.toJava(), s.monthly), style = typo().labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(date(s.bars.last().date, s.monthly), style = typo().labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (s.plays == 0L) {
@@ -621,7 +614,7 @@ private fun Dayparts(
                 Modifier.size(144.dp).pointerInput(parts) {
                     detectTapGestures { o ->
                         // Degrees clockwise from 12 o'clock, where the ring starts.
-                        val deg = (Math.toDegrees(atan2(o.y - size.height / 2.0, o.x - size.width / 2.0)) + 450) % 360
+                        val deg = (atan2(o.y - size.height / 2.0, o.x - size.width / 2.0).toDegrees() + 450) % 360
                         var end = 0.0
                         Daypart.entries
                             .firstOrNull { p ->
@@ -637,7 +630,7 @@ private fun Dayparts(
                     val pop = 5.dp.toPx()
                     val ring = (size.minDimension / 2 - pop) * 0.38f
                     val drawn = parts.values.count { it > 0 }
-                    val gap = if (drawn > 1) Math.toDegrees(3.dp.toPx() / (size.minDimension / 2.0 - pop - ring / 2)).toFloat() else 0f
+                    val gap = if (drawn > 1) (3.dp.toPx() / (size.minDimension / 2.0 - pop - ring / 2)).toDegrees().toFloat() else 0f
                     var start = -90f
                     Daypart.entries.forEach { p ->
                         val sweep = parts.getValue(p) * 360f / total
@@ -723,10 +716,10 @@ private fun Hours(hours: List<Long>) {
     Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp)) {
         val p = picked
         if (p != null) {
-            Fact("${weekday(p / 24, TextStyle.FULL)}, ${hour(p % 24)}", listened(hours[p]), null, Modifier.weight(1f))
+            Fact("${weekday(p / 24, true)}, ${hour(p % 24)}", listened(hours[p]), null, Modifier.weight(1f))
         } else {
             busiest(hours)?.let { (day, h) ->
-                Fact(stringResource(Res.string.stats_busiest_weekday), weekday(day, TextStyle.FULL), null, Modifier.weight(1f))
+                Fact(stringResource(Res.string.stats_busiest_weekday), weekday(day, true), null, Modifier.weight(1f))
                 Fact(stringResource(Res.string.stats_busiest_hour), hour(h), null, Modifier.weight(1f))
             }
         }
@@ -735,7 +728,7 @@ private fun Hours(hours: List<Long>) {
     val shades = listOf(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)) + listOf(0.25f, 0.5f, 0.75f, 1f).map { primary.copy(alpha = it) }
     val outline = MaterialTheme.colorScheme.onSurface
     // Each weekday's total for a screen reader; the cells one by one would be 168 stops.
-    val spoken = WEEK.map { d -> "${weekday(d, TextStyle.FULL)}: ${listened(hours.subList(d * 24, d * 24 + 24).sum())}" }.joinToString(", ")
+    val spoken = WEEK.map { d -> "${weekday(d, true)}: ${listened(hours.subList(d * 24, d * 24 + 24).sum())}" }.joinToString(", ")
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val label = 36.dp
         val gap = 3.dp
@@ -746,7 +739,7 @@ private fun Hours(hours: List<Long>) {
                 Column(Modifier.width(label), verticalArrangement = Arrangement.spacedBy(gap)) {
                     WEEK.forEach { d ->
                         Box(Modifier.height(cell), contentAlignment = Alignment.CenterStart) {
-                            Text(weekday(d, TextStyle.SHORT), style = typo().labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Text(weekday(d, false), style = typo().labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
                     }
                 }

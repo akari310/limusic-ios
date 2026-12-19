@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.domain.data.entities.LocalPlaylistEntity
 import com.simohypers.limusic.domain.data.entities.SongEntity
@@ -11,7 +12,6 @@ import com.simohypers.limusic.domain.repository.ImportProgress
 import com.simohypers.limusic.domain.repository.ImportRepository
 import com.simohypers.limusic.domain.utils.MusicVideoType
 import com.simohypers.limusic.logger.Logger
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -103,7 +103,7 @@ internal class ImportRepositoryImpl(
                 Logger.e(TAG, "import: failed while writing - ${throwable.message}")
                 emit(ImportProgress.Error(throwable.message ?: invalidFileMessage))
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 }
 
 /**

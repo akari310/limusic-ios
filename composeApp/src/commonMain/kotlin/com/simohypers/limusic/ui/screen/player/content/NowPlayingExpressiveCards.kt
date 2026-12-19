@@ -2,6 +2,7 @@ package com.simohypers.limusic.ui.screen.player.content
 
 import com.simohypers.limusic.ui.component.creditName
 import com.simohypers.limusic.ui.theme.rounded
+import com.simohypers.limusic.utils.formatThousands
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -811,7 +812,7 @@ internal fun ExpressiveBelowTheFold(
                         text =
                             stringResource(
                                 Res.string.view_count,
-                                "%,d".format(state.screenData.songInfoData?.viewCount),
+                                formatThousands((state.screenData.songInfoData?.viewCount ?: 0).toLong()),
                             ),
                         style = typo().labelMedium,
                         color = Color.White,

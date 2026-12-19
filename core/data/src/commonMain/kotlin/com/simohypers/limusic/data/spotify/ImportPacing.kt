@@ -1,5 +1,8 @@
 package com.simohypers.limusic.data.spotify
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+
 // Staying welcome on YouTube (desktop's import.rs, same numbers).
 //
 // Every request an import sends leaves from the user's own IP and, for the writes, from their own
@@ -26,6 +29,7 @@ internal const val COOLDOWN_SECS = HOUR
 
 /** Hands out request slots one behind the other, so two callers at once never fire together. */
 internal class Pacer {
+    private val lock = SynchronizedObject()
     private var last: Long? = null
     private var sinceBreak = 0
 
@@ -33,27 +37,27 @@ internal class Pacer {
      * Take the next slot: `gap` after the last one, or `now` if that has passed. Time already spent
      * since the last request counts toward the gap.
      */
-    @Synchronized
     fun reserve(
         now: Long,
         gap: Long,
-    ): Long {
-        val at = last?.let { maxOf(it + gap, now) } ?: now
-        last = at
-        return at
-    }
+    ): Long =
+        synchronized(lock) {
+            val at = last?.let { maxOf(it + gap, now) } ?: now
+            last = at
+            at
+        }
 
     /** The gap before the next request, with the break folded in every [BREAK_EVERY]. */
-    @Synchronized
-    fun gap(write: Boolean): Long {
-        var gap = (if (write) WRITE_GAP_MS else SEARCH_GAP_MS).random()
-        if (sinceBreak >= BREAK_EVERY) {
-            sinceBreak = 0
-            gap += BREAK_MS.random()
+    fun gap(write: Boolean): Long =
+        synchronized(lock) {
+            var gap = (if (write) WRITE_GAP_MS else SEARCH_GAP_MS).random()
+            if (sinceBreak >= BREAK_EVERY) {
+                sinceBreak = 0
+                gap += BREAK_MS.random()
+            }
+            sinceBreak++
+            gap
         }
-        sinceBreak++
-        return gap
-    }
 }
 
 /** When the hourly search budget `(window start, searches)` frees up again, if it is spent. */

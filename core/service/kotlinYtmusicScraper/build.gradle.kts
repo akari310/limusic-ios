@@ -38,6 +38,7 @@ kotlin {
         commonMain {
             dependencies {
                 implementation(libs.kotlin.stdlib)
+                implementation(libs.okio)
                 // Add KMP dependencies here
                 implementation(projects.domain)
                 implementation(projects.common)

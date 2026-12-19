@@ -29,10 +29,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import java.io.ByteArrayInputStream
-import java.net.URI
-import java.net.URLDecoder
-import java.util.zip.ZipInputStream
+import okio.Buffer
 
 // Reading a Spotify library without Spotify's Web API (desktop's `src-tauri/src/spotify.rs`).
 //
@@ -126,9 +123,14 @@ object SpotifyReader {
             if (text.startsWith("spotify:")) {
                 text.removePrefix("spotify:").split(':')
             } else {
-                val uri = runCatching { URI(if ("://" in text) text else "https://$text") }.getOrNull() ?: return null
-                if (uri.host !in setOf("open.spotify.com", "play.spotify.com")) return null
-                (uri.path ?: return null).split('/').filter { it.isNotEmpty() }
+                val raw = if ("://" in text) text else "https://$text"
+                val rest = raw.substringAfter("://", "")
+                val authorityAndPath = rest.substringBefore('#').substringBefore('?')
+                val host = authorityAndPath.substringBefore('/').substringAfterLast('@').substringBefore(':').lowercase()
+                if (host != "open.spotify.com" && host != "play.spotify.com") return null
+                val path = authorityAndPath.substringAfter('/', "")
+                if (path.isEmpty()) return null
+                path.split('/').filter { it.isNotEmpty() }
             }
         // The kind is whichever known word comes first; the id is the segment after it. That skips
         // `intl-xx`, `embed` and `user/<name>` without listing them.
@@ -428,7 +430,7 @@ object SpotifyReader {
     internal fun parseLocalUri(uri: String): SourceTrack? {
         val fields =
             uri.removePrefix("spotify:local:").split(':').map {
-                runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault("")
+                runCatching { percentDecode(it) }.getOrDefault("")
             }
         if (fields.size != 4) return null
         val (artist, album, title, secs) = fields
@@ -519,16 +521,11 @@ object SpotifyReader {
     ) {
         // Playlist1.json, Playlist2.json, … and YourLibrary.json, under a folder whose name has
         // changed over the years ("MyData", "Spotify Account Data").
-        val files = LinkedHashMap<String, ByteArray>()
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val base = entry.name.substringAfterLast('/')
-                if ((base.startsWith("Playlist") && base.endsWith(".json")) || base == "YourLibrary.json") {
-                    files[entry.name] = zip.readBytes()
-                }
+        val files =
+            ZipReader.read(bytes) { name ->
+                val base = name.substringAfterLast('/')
+                (base.startsWith("Playlist") && base.endsWith(".json")) || base == "YourLibrary.json"
             }
-        }
         if (files.isEmpty()) throw SpotifyError("unreadable")
         // By number, so Playlist10 comes after Playlist9 and the playlists keep Spotify's order.
         // Liked Songs is read last so it ends up first whatever order the zip lists things in.
@@ -536,6 +533,36 @@ object SpotifyReader {
         files.keys
             .sortedWith(compareBy<String>({ it.endsWith("YourLibrary.json") }, ::number, { it }))
             .forEach { readJson(files.getValue(it), lists) }
+    }
+
+    /** URLDecoder.decode(s, "UTF-8") in common code: '+' is a space, %XX is a UTF-8 byte. */
+    private fun percentDecode(s: String): String {
+        if ('%' !in s && '+' !in s) return s
+        val out = Buffer()
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            when {
+                c == '+' -> {
+                    out.writeByte(' '.code)
+                    i++
+                }
+                c == '%' && i + 2 < s.length && s[i + 1].digitToIntOrNull(16) != null && s[i + 2].digitToIntOrNull(16) != null -> {
+                    out.writeByte((s[i + 1].digitToInt(16) shl 4) or s[i + 2].digitToInt(16))
+                    i += 3
+                }
+                c.code < 0x80 -> {
+                    out.writeByte(c.code)
+                    i++
+                }
+                else -> {
+                    val next = if (c.isHighSurrogate() && i + 1 < s.length && s[i + 1].isLowSurrogate()) i + 2 else i + 1
+                    out.writeUtf8(s.substring(i, next))
+                    i = next
+                }
+            }
+        }
+        return out.readUtf8()
     }
 
     // --- CSV -------------------------------------------------------------------------------------

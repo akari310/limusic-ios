@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.common.ITAG
 import com.simohypers.limusic.common.MERGING_DATA_TYPE
 import com.simohypers.limusic.common.QUALITY
@@ -20,6 +21,7 @@ import com.simohypers.limusic.domain.manager.DataStoreManager
 import com.simohypers.limusic.domain.repository.PlaybackPing
 import com.simohypers.limusic.domain.repository.StreamRepository
 import com.simohypers.limusic.domain.utils.Resource
+import okio.IOException
 import com.simohypers.limusic.kotlinytmusicscraper.PlayerRefusedException
 import com.simohypers.limusic.kotlinytmusicscraper.isHlsAudioFallback
 import com.simohypers.limusic.kotlinytmusicscraper.isRateLimit
@@ -41,7 +43,7 @@ internal class StreamRepositoryImpl(
     private val youTube: YouTube,
 ) : StreamRepository {
     override suspend fun insertNewFormat(newFormat: NewFormatEntity) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.insertNewFormat(newFormat)
         }
 
@@ -252,7 +254,7 @@ internal class StreamRepositoryImpl(
                     }
                 }.onFailure {
                     // Nothing came back (DNS, a dead socket, a timeout): the network's fault, not the song's.
-                    if (it is java.io.IOException) UnreachableStreams.mark(videoId) else UnreachableStreams.clear(videoId)
+                    if (it is IOException) UnreachableStreams.mark(videoId) else UnreachableStreams.clear(videoId)
                     if (it is PlayerRefusedException) {
                         PlaybackRefusals.record(videoId, it.reason ?: it.status)
                         if (it.isBotCheck) PlaybackRefusals.block(it.reason ?: it.status)
@@ -263,7 +265,7 @@ internal class StreamRepositoryImpl(
                     Logger.e("Stream", "Error for $videoId: $it")
                     emit(null)
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun initPlayback(
         playback: String,
@@ -279,11 +281,11 @@ internal class StreamRepositoryImpl(
                     Logger.e("InitPlayback", "Error: ${it.message}")
                     emit(0)
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
 
     override suspend fun takePlaybackPing(videoId: String): PlaybackPing? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             // A stream being resolved writes its block in a moment; audio from the cache or a
             // download writes none, and a row an earlier play spent stays spent.
             val row =
@@ -317,14 +319,14 @@ internal class StreamRepositoryImpl(
                     Logger.e("getFullMetadata", "Error: ${it.message}")
                     emit(Resource.Error(it.message ?: "Unknown error"))
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
-    override fun is403Url(url: String) = flow { emit(youTube.is403Url(url)) }.flowOn(Dispatchers.IO)
+    override fun is403Url(url: String) = flow { emit(youTube.is403Url(url)) }.flowOn(ioDispatcher)
 
     override suspend fun invalidateFormat(videoId: String) {
         // Every caller is a stream that just failed: the player's retry, or the cast receiver's.
         youTube.markStreamFailed(videoId.removePrefix(MERGING_DATA_TYPE.VIDEO))
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.getNewFormat(videoId)?.let { format ->
                 Logger.d("Stream", "Invalidating cached format for $videoId")
                 localDataSource.updateNewFormat(

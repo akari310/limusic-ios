@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.mapping.toDomainSearchSuggestions
 import com.simohypers.limusic.data.parser.parsePodcast
@@ -21,7 +22,6 @@ import com.simohypers.limusic.kotlinytmusicscraper.models.SongItem
 import com.simohypers.limusic.kotlinytmusicscraper.models.YTItem
 import com.simohypers.limusic.kotlinytmusicscraper.pages.SearchResult
 import com.simohypers.limusic.logger.Logger
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -43,22 +43,22 @@ internal class SearchRepositoryImpl(
     override fun getSearchHistory(): Flow<List<SearchHistory>> =
         flow {
             emit(localDataSource.getSearchHistory())
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun insertSearchHistory(searchHistory: SearchHistory): Flow<Long> =
         flow {
             emit(localDataSource.insertSearchHistory(searchHistory))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun deleteSearchHistory() =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.deleteSearchHistory()
             // Kept so a linked device that shares searches clears its list too.
             noteGone { it.copy(clearedAt = nowMs()) }
         }
 
     override suspend fun deleteSearchQuery(query: String) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.deleteSearchQuery(query)
             noteGone { it.copy(removed = (listOf(SearchMark(query, nowMs())) + it.removed).take(MAX_SEARCHES)) }
         }
@@ -85,7 +85,7 @@ internal class SearchRepositoryImpl(
                     Logger.d("Search", "Error: ${e.message}")
                     emit(Resource.Error(e.message.toString()))
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getSearchDataSong(query: String) = searchPage(query, YouTube.SearchFilter.FILTER_SONG, ::parseSearchSong)
 
@@ -125,7 +125,7 @@ internal class SearchRepositoryImpl(
                     Logger.d("Search", "Error: ${e.message}")
                     emit(Resource.Error(e.message.toString()))
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getSuggestQuery(query: String): Flow<Resource<SearchSuggestions>> =
         flow {
@@ -139,5 +139,5 @@ internal class SearchRepositoryImpl(
                         emit(Resource.Error<SearchSuggestions>(e.message.toString()))
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 }

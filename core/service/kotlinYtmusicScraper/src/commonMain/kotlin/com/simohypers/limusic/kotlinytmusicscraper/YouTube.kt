@@ -1,5 +1,6 @@
 package com.simohypers.limusic.kotlinytmusicscraper
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.eygraber.uri.toKmpUri
 import com.simohypers.limusic.common.ITAG
 import com.simohypers.limusic.domain.utils.PlaylistSort
@@ -108,7 +109,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -129,6 +129,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okio.IOException
 import okio.Path
 import kotlin.jvm.JvmInline
 import kotlin.random.Random
@@ -237,7 +238,7 @@ class YouTube {
         } catch (e: ResponseException) {
             throw CommentsRequestException(e.response.status.value, sent = true)
         } catch (e: Exception) {
-            val neverLeft = e is ConnectTimeoutException || e is java.net.ConnectException || e is java.net.UnknownHostException
+            val neverLeft = e is ConnectTimeoutException || e is IOException
             throw CommentsRequestException(null, sent = !neverLeft, e::class.simpleName)
         }
 
@@ -1371,7 +1372,7 @@ class YouTube {
      * Resolves running right now, by video id. A music video's audio and its picture are asked for
      * separately and at the same moment, and each used to pay for the whole chain.
      */
-    private val playerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val playerScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val playerLock = Mutex()
     private val playerJobs = mutableMapOf<String, Deferred<Triple<String?, PlayerResponse, MediaType>>>()
 
@@ -1628,7 +1629,7 @@ class YouTube {
         // mobile data a timed-out probe of WEB_REMIX's stream left the anonymous fallbacks' bot
         // check as the verdict, and that paused every download.
         if (probeUnanswered && !streamRefused) {
-            throw lastError ?: java.io.IOException("No answer from googlevideo for $videoId")
+            throw lastError ?: IOException("No answer from googlevideo for $videoId")
         }
         // Some networks get every file URL cut off after its first MiB, from every client, while the
         // same audio streams whole as HLS segments (#802).

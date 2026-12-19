@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.spotify
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.mapping.toTrack
 import com.simohypers.limusic.data.repository.playlistCoverKey
@@ -19,7 +20,6 @@ import com.simohypers.limusic.logger.Logger
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +34,9 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlin.time.Clock
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import okio.IOException
 
 // Spotify import: match a Spotify library to YouTube Music and build the playlists. A port of
@@ -239,8 +242,9 @@ class SpotifyImport internal constructor(
     private val dataStore: DataStoreManager,
     private val local: LocalDataSource,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val pacer = Pacer()
+    private val lock = SynchronizedObject()
     private val json = Json { ignoreUnknownKeys = true }
     private val sourcesLock = Mutex()
 
@@ -255,7 +259,7 @@ class SpotifyImport internal constructor(
     private var lastPicked: List<Int> = emptyList()
     private var gen = 0L
 
-    private fun now() = System.currentTimeMillis() / 1000
+    private fun now() = Clock.System.now().epochSeconds
 
     // --- the job ---------------------------------------------------------------------------------
 
@@ -348,7 +352,7 @@ class SpotifyImport internal constructor(
     private fun <R> withJob(
         g: Long,
         f: (ImportJob) -> R,
-    ): R? = synchronized(this) { job?.takeIf { it.gen == g && it.running }?.let(f) }
+    ): R? = synchronized(lock) { job?.takeIf { it.gen == g && it.running }?.let(f) }
 
     private fun alive(g: Long) = withJob(g) {} != null
 
@@ -357,9 +361,9 @@ class SpotifyImport internal constructor(
         force: Boolean,
     ) {
         // Built and published under one lock, so a stale snapshot can't land on top of Stop's.
-        synchronized(this) {
+        synchronized(lock) {
             val j = job?.takeIf { it.gen == g } ?: return
-            val t = System.currentTimeMillis()
+            val t = Clock.System.now().toEpochMilliseconds()
             if (!force && t - j.lastEmit < 250) return
             j.lastEmit = t
             _state.value = j.snapshot()
@@ -477,8 +481,8 @@ class SpotifyImport internal constructor(
             }
             g?.let { setWaiting(it, null) }
         }
-        val at = pacer.reserve(System.currentTimeMillis(), pacer.gap(write))
-        delay(at - System.currentTimeMillis())
+        val at = pacer.reserve(Clock.System.now().toEpochMilliseconds(), pacer.gap(write))
+        delay(at - Clock.System.now().toEpochMilliseconds())
         check()
         if (!write) {
             val (start, count) = spend(budget(), now())
@@ -547,7 +551,7 @@ class SpotifyImport internal constructor(
     // --- reading ---------------------------------------------------------------------------------
 
     private fun keep(lists: List<SourceList>): List<ListPreview> {
-        synchronized(this) { pending = lists }
+        synchronized(lock) { pending = lists }
         return lists.map { ListPreview(it.kind, it.name, it.owner, it.cover, it.tracks.size, it.skipped, it.truncated) }
     }
 
@@ -569,7 +573,7 @@ class SpotifyImport internal constructor(
     suspend fun start(picked: List<Int>) {
         cooldown()?.let { throw SpotifyError(Halt.Cooldown(it).code()) }
         val g =
-            synchronized(this) {
+            synchronized(lock) {
                 if (job?.running == true) throw SpotifyError("busy")
                 val lists = pending ?: throw SpotifyError("nothing_read")
                 lastPicked = picked
@@ -585,7 +589,7 @@ class SpotifyImport internal constructor(
     suspend fun retry() {
         // Lists the failed go already made are left out, so they aren't made twice.
         val picked =
-            synchronized(this) {
+            synchronized(lock) {
                 val made = job?.created.orEmpty()
                 lastPicked.filterIndexed { i, _ -> i !in made }
             }
@@ -635,7 +639,7 @@ class SpotifyImport internal constructor(
     // --- review ----------------------------------------------------------------------------------
 
     fun rows(tier: Tier): List<ReviewRow> =
-        synchronized(this) {
+        synchronized(lock) {
             job?.rows.orEmpty().filter { it.tier == tier }.map {
                 ReviewRow(
                     key = it.key,
@@ -659,7 +663,7 @@ class SpotifyImport internal constructor(
         song: Pick?,
     ) {
         val (g, answer) =
-            synchronized(this) {
+            synchronized(lock) {
                 val j = job?.takeIf { it.phase == Phase.REVIEW } ?: throw SpotifyError("gone")
                 val row = j.rows[j.index[key] ?: throw SpotifyError("gone")]
                 row.tier = if (song != null) Tier.MATCHED else Tier.MISSING
@@ -667,7 +671,7 @@ class SpotifyImport internal constructor(
                 j.gen to Answer(row.tier, song, row.candidates)
             }
         if (song != null) remember(key, answer, manual = true)
-        synchronized(this) { job?.takeIf { it.gen == g }?.let { _state.value = it.snapshot() } }
+        synchronized(lock) { job?.takeIf { it.gen == g }?.let { _state.value = it.snapshot() } }
     }
 
     /** The review picker's own search: songs, paced and budgeted like the import's. */
@@ -705,7 +709,7 @@ class SpotifyImport internal constructor(
     /** Stop a running import (what was written stays written), or put away a finished one. */
     fun cancel() {
         val g =
-            synchronized(this) {
+            synchronized(lock) {
                 val j = job
                 when {
                     // A background update has no Stop button, and putting the previous one away
@@ -746,7 +750,7 @@ class SpotifyImport internal constructor(
         // On this phone nothing goes to YouTube, so only the account needs to wait.
         if (!onPhone) cooldown()?.let { throw SpotifyError(Halt.Cooldown(it).code()) }
         val g =
-            synchronized(this) {
+            synchronized(lock) {
                 val j = job?.takeIf { it.phase == Phase.REVIEW } ?: throw SpotifyError("gone")
                 j.phase = Phase.CREATING
                 j.gen
@@ -1005,7 +1009,7 @@ class SpotifyImport internal constructor(
         list: SourceList,
         auto: Boolean,
     ): Long? =
-        synchronized(this) {
+        synchronized(lock) {
             val j = job
             val free =
                 when {
@@ -1026,7 +1030,7 @@ class SpotifyImport internal constructor(
     /** "Update from Spotify" by hand. Throws [SpotifyError]. */
     suspend fun update(playlistId: String) {
         if (!isLocal(playlistId)) cooldown()?.let { throw SpotifyError(Halt.Cooldown(it).code()) }
-        if (synchronized(this) { job?.running == true }) throw SpotifyError("busy")
+        if (synchronized(lock) { job?.running == true }) throw SpotifyError("busy")
         val src = source(playlistId) ?: throw SpotifyError("gone")
         val list = readSource(src)
         val g = beginUpdate(playlistId, list, auto = false) ?: throw SpotifyError("busy")
@@ -1228,7 +1232,7 @@ class SpotifyImport internal constructor(
             } finally {
                 // Put away here: the UI may not be there to do it, and a worker stopped mid-way
                 // must not leave a job that looks running and holds the slot for good.
-                synchronized(this) {
+                synchronized(lock) {
                     if (job?.gen == g) {
                         job = null
                         _state.value = null
@@ -1239,7 +1243,7 @@ class SpotifyImport internal constructor(
     }
 
     /** No import of the user's in the way: nothing held, or only a finished update. */
-    private fun slotFree() = synchronized(this) { job.let { it == null || (it.updateOf != null && !it.running) } }
+    private fun slotFree() = synchronized(lock) { job.let { it == null || (it.updateOf != null && !it.running) } }
 
     // --- Spotify links shared to Limusic ---------------------------------------------------------
 

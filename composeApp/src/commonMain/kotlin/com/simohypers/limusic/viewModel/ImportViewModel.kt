@@ -1,12 +1,12 @@
 package com.simohypers.limusic.viewModel
 
+import com.simohypers.limusic.common.ioDispatcher
 import androidx.lifecycle.viewModelScope
 import com.eygraber.uri.Uri
 import com.simohypers.limusic.domain.repository.ImportProgress
 import com.simohypers.limusic.domain.repository.ImportRepository
 import com.simohypers.limusic.logger.LogLevel
 import com.simohypers.limusic.viewModel.base.BaseViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +40,7 @@ class ImportViewModel(
                 _importState.value = ImportProgress.Preparing
                 val invalidFileMessage = getString(Res.string.import_invalid_file)
                 val json =
-                    withContext(Dispatchers.IO) {
+                    withContext(ioDispatcher) {
                         runCatching { readPickedFile(uri).decodeToString() }
                     }.getOrElse { throwable ->
                         log("import: cannot read picked file - ${throwable.message}", LogLevel.WARN)

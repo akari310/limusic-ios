@@ -130,6 +130,9 @@ kotlin {
             // DataStore
             implementation(libs.datastore.preferences)
 
+            // File IO for the on-disk app log (AppLogFiles); okio is KMP.
+            implementation(libs.okio)
+
             // Lottie
 
             // Paging 3

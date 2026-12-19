@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.lyrics
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.domain.data.model.lyrics.RomanizationDictionaryState
 import com.simohypers.limusic.domain.data.model.lyrics.RomanizationLanguage
 import com.simohypers.limusic.domain.manager.DataStoreManager
@@ -7,7 +8,6 @@ import com.simohypers.limusic.domain.repository.LyricsRomanizerRepository
 import com.simohypers.limusic.logger.Logger
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,7 +92,7 @@ class LyricsRomanizerRepositoryImpl(
     // either — a failure is logged, and Japanese lines are shown as written.
     private val scope =
         CoroutineScope(
-            SupervisorJob() + Dispatchers.IO +
+            SupervisorJob() + ioDispatcher +
                 CoroutineExceptionHandler { _, failure ->
                     Logger.e(TAG, "Japanese dictionary: unexpected failure", failure)
                 },

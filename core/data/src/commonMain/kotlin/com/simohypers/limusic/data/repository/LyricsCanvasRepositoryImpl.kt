@@ -2,6 +2,7 @@
 
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.domain.data.model.browse.artist.sameArtistName
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.mapping.toLyrics
@@ -37,7 +38,6 @@ import com.simohypers.limusic.domain.repository.LyricsCanvasRepository
 import com.simohypers.limusic.domain.utils.Resource
 import com.simohypers.limusic.kotlinytmusicscraper.YouTube
 import com.simohypers.limusic.logger.Logger
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -69,7 +69,7 @@ internal class LyricsCanvasRepositoryImpl(
     private val dataStoreManager: DataStoreManager,
 ) : LyricsCanvasRepository {
     /** Hints go out behind the lyrics on screen; nothing waits on them. */
-    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val background = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     /** Held while an anonymous account is being made, so a vote and a report sent together make one between them. */
     private val makingAccount = Mutex()
@@ -81,10 +81,10 @@ internal class LyricsCanvasRepositoryImpl(
     private val amArtworkInFlight = mutableSetOf<String>()
     private val amArtworkLock = Mutex()
 
-    override fun getSavedLyrics(videoId: String): Flow<LyricsEntity?> = flow { emit(localDataSource.getSavedLyrics(videoId)) }.flowOn(Dispatchers.IO)
+    override fun getSavedLyrics(videoId: String): Flow<LyricsEntity?> = flow { emit(localDataSource.getSavedLyrics(videoId)) }.flowOn(ioDispatcher)
 
     override suspend fun insertLyrics(lyricsEntity: LyricsEntity) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.insertLyrics(lyricsEntity)
         }
 
@@ -97,7 +97,7 @@ internal class LyricsCanvasRepositoryImpl(
         order: List<Pair<LyricsSource, Boolean>>,
         song: Track?,
     ): LyricsEntity? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val now = Clock.System.now().epochSeconds
             val cached = localDataSource.getSavedLyrics(videoId)
             // A music video's row counts only when it is its own; one cached before its song was
@@ -174,7 +174,7 @@ internal class LyricsCanvasRepositoryImpl(
         searched: Boolean,
         song: Track?,
     ): LyricsEntity? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val now = Clock.System.now().epochSeconds
             suspend fun ask(
                 id: String,
@@ -194,7 +194,7 @@ internal class LyricsCanvasRepositoryImpl(
         order: List<Pair<LyricsSource, Boolean>>,
         song: Track?,
     ): Boolean =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             // A music video shows its song's row unless it keeps one of its own.
             if (song != null && localDataSource.getSavedLyrics(videoId)?.keptOnVideo != true) {
                 return@withContext recheckLyrics(song.videoId, title, artist, song.durationSeconds ?: 0, order, null)
@@ -294,7 +294,7 @@ internal class LyricsCanvasRepositoryImpl(
         }
 
     override suspend fun limusicRating(videoId: String): LimusicRating? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val videoId = filedId(videoId)
             val token = limusicToken()
             try {
@@ -311,13 +311,13 @@ internal class LyricsCanvasRepositoryImpl(
         videoId: String,
         value: Int,
         before: LimusicRating,
-    ): LimusicRating = withContext(Dispatchers.IO) { filedId(videoId).let { id -> asContributor { limusic.vote(id, value, it, before) } } }
+    ): LimusicRating = withContext(ioDispatcher) { filedId(videoId).let { id -> asContributor { limusic.vote(id, value, it, before) } } }
 
     override suspend fun limusicReport(
         videoId: String,
         reason: String,
         note: String?,
-    ) = withContext(Dispatchers.IO) { filedId(videoId).let { id -> asContributor { limusic.report(id, reason, note, it) } } }
+    ) = withContext(ioDispatcher) { filedId(videoId).let { id -> asContributor { limusic.report(id, reason, note, it) } } }
 
     /** Where Limusic files the cached lyric, desktop's `filed_id`: another upload of the song, or this one. */
     private suspend fun filedId(videoId: String) = localDataSource.getSavedLyrics(videoId)?.limusicId ?: videoId
@@ -391,9 +391,9 @@ internal class LyricsCanvasRepositoryImpl(
             limusicId = filedId,
         )
 
-    override suspend fun forgetLyrics(videoId: String) = withContext(Dispatchers.IO) { localDataSource.deleteLyrics(videoId) }
+    override suspend fun forgetLyrics(videoId: String) = withContext(ioDispatcher) { localDataSource.deleteLyrics(videoId) }
 
-    override suspend fun clearUnpinnedLyrics() = withContext(Dispatchers.IO) { localDataSource.deleteUnpinnedLyrics() }
+    override suspend fun clearUnpinnedLyrics() = withContext(ioDispatcher) { localDataSource.deleteUnpinnedLyrics() }
 
     private fun com.simohypers.limusic.lyrics.domain.Lyrics.toEntity(
         videoId: String,
@@ -564,7 +564,7 @@ internal class LyricsCanvasRepositoryImpl(
             } finally {
                 amArtworkLock.withLock { amArtworkInFlight -= videoId }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     /** Returns true when this call took ownership of [videoId]; false when a search is already out. */
     private suspend fun claimAmArtwork(videoId: String): Boolean =
@@ -575,14 +575,14 @@ internal class LyricsCanvasRepositoryImpl(
     override suspend fun updateCanvasUrl(
         videoId: String,
         canvasUrl: String,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         localDataSource.updateCanvasUrl(videoId, canvasUrl)
     }
 
     override suspend fun updateCanvasThumbUrl(
         videoId: String,
         canvasThumbUrl: String,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         localDataSource.updateCanvasThumbUrl(videoId, canvasThumbUrl)
     }
 
@@ -635,7 +635,7 @@ internal class LyricsCanvasRepositoryImpl(
                 }.onFailure {
                     emit(Resource.Error<ArtistEditorial>(it.message ?: "Artist search failed"))
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     /**
      * Resolve the artist's animated artwork down to the two cuts the header can actually use.

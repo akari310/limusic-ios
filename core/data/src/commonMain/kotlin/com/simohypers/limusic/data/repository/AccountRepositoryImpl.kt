@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.mapping.toDomainAccountInfo
 import com.simohypers.limusic.domain.data.entities.GoogleAccountEntity
@@ -7,7 +8,6 @@ import com.simohypers.limusic.domain.data.model.account.AccountInfo
 import com.simohypers.limusic.domain.repository.AccountRepository
 import com.simohypers.limusic.kotlinytmusicscraper.YouTube
 import com.simohypers.limusic.logger.Logger
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -35,30 +35,30 @@ internal class AccountRepositoryImpl(
                     Logger.e(TAG, "getAccountInfo: ${it.message}", it)
                     emit(null)
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun insertGoogleAccount(googleAccountEntity: GoogleAccountEntity) =
         flow {
             emit(localDataSource.insertGoogleAccount(googleAccountEntity))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getGoogleAccounts(): Flow<List<GoogleAccountEntity>?> =
         flow<List<GoogleAccountEntity>?> { emit(localDataSource.getGoogleAccounts()) }.flowOn(
-            Dispatchers.IO,
+            ioDispatcher,
         )
 
     override fun getUsedGoogleAccount(): Flow<GoogleAccountEntity?> =
         flow<GoogleAccountEntity?> { emit(localDataSource.getUsedGoogleAccount()) }.flowOn(
-            Dispatchers.IO,
+            ioDispatcher,
         )
 
     override suspend fun deleteGoogleAccount(email: String) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.deleteGoogleAccount(email)
         }
 
     override fun updateGoogleAccountUsed(
         email: String,
         isUsed: Boolean,
-    ): Flow<Int> = flow { emit(localDataSource.updateGoogleAccountUsed(email, isUsed)) }.flowOn(Dispatchers.IO)
+    ): Flow<Int> = flow { emit(localDataSource.updateGoogleAccountUsed(email, isUsed)) }.flowOn(ioDispatcher)
 }

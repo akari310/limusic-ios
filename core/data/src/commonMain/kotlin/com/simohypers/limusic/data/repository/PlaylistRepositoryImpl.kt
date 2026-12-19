@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.extension.getFullDataFromDB
 import com.simohypers.limusic.data.io.localImageExists
@@ -91,13 +92,13 @@ internal class PlaylistRepositoryImpl(
     override fun getAllPlaylists(limit: Int): Flow<List<PlaylistEntity>> =
         flow {
             emit(localDataSource.getAllPlaylists(limit))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getPlaylist(id: String): Flow<PlaylistEntity?> =
         flow {
             // The saved copy too: a cover changed offline hasn't been through an online load yet.
             emit(localDataSource.getPlaylist(id)?.let { p -> localCover(p.id)?.let { p.copy(thumbnails = it.first().url) } ?: p })
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getLikedPlaylists(): Flow<List<PlaylistEntity>> =
         flow {
@@ -106,13 +107,13 @@ internal class PlaylistRepositoryImpl(
                     localDataSource.getLikedPlaylists(limit, offset)
                 },
             )
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun insertPlaylist(playlistEntity: PlaylistEntity) =
-        withContext(Dispatchers.IO) { localDataSource.insertPlaylist(playlistEntity) }
+        withContext(ioDispatcher) { localDataSource.insertPlaylist(playlistEntity) }
 
     override suspend fun insertAndReplacePlaylist(playlistEntity: PlaylistEntity) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val oldPlaylist = getPlaylist(playlistEntity.id).firstOrNull()
             if (oldPlaylist != null) {
                 localDataSource.insertAndReplacePlaylist(
@@ -127,7 +128,7 @@ internal class PlaylistRepositoryImpl(
         }
 
     override suspend fun insertRadioPlaylist(playlistEntity: PlaylistEntity) =
-        withContext(Dispatchers.IO) { localDataSource.insertRadioPlaylist(playlistEntity) }
+        withContext(ioDispatcher) { localDataSource.insertRadioPlaylist(playlistEntity) }
 
     override suspend fun updatePlaylistLiked(
         playlistId: String,
@@ -141,7 +142,7 @@ internal class PlaylistRepositoryImpl(
                 librarySync.mark(key, likeStatus == 1)
                 return@withContext true
             }
-            val written = withContext(Dispatchers.IO) { youTube.likePlaylist(playlistId, likeStatus == 1) }
+            val written = withContext(ioDispatcher) { youTube.likePlaylist(playlistId, likeStatus == 1) }
             if (written.isFailure) {
                 Logger.w("PlaylistRepositoryImpl", "Playlist save on YouTube failed: ${written.exceptionOrNull()?.message}")
                 localDataSource.updatePlaylistLiked(if (playlist?.liked == true) 1 else 0, playlistId)
@@ -181,7 +182,7 @@ internal class PlaylistRepositoryImpl(
     }
 
     override suspend fun refreshPlaylistInfo(browse: PlaylistBrowse) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.updatePlaylistInfo(
                 browse.id,
                 browse.title,
@@ -192,9 +193,9 @@ internal class PlaylistRepositoryImpl(
         }
 
     override fun getAllDownloadedPlaylist(): Flow<List<PlaylistType>> =
-        flow { emit(localDataSource.getAllDownloadedPlaylist()) }.flowOn(Dispatchers.IO)
+        flow { emit(localDataSource.getAllDownloadedPlaylist()) }.flowOn(ioDispatcher)
 
-    private suspend fun insertSetVideoId(setVideoId: SetVideoIdEntity) = withContext(Dispatchers.IO) { localDataSource.insertSetVideoId(setVideoId) }
+    private suspend fun insertSetVideoId(setVideoId: SetVideoIdEntity) = withContext(ioDispatcher) { localDataSource.insertSetVideoId(setVideoId) }
 
     override fun getRadio(
         radioId: String,
@@ -269,7 +270,7 @@ internal class PlaylistRepositoryImpl(
                             emit(Resource.Error<Pair<PlaylistBrowse, String?>>(exception.message.toString()))
                         }
                 }
-            }.flowOn(Dispatchers.IO)
+            }.flowOn(ioDispatcher)
         }
 
     override fun getRDATRadioData(
@@ -370,7 +371,7 @@ internal class PlaylistRepositoryImpl(
                         emit(Resource.Error(e.message.toString()))
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getFullPlaylistData(
         playlistId: String,
@@ -503,7 +504,7 @@ internal class PlaylistRepositoryImpl(
                         emit(Resource.Error<PlaylistBrowse>(e.message.toString()))
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getPlaylistData(
         playlistId: String,
@@ -662,10 +663,10 @@ internal class PlaylistRepositoryImpl(
                         )
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun createYouTubePlaylist(title: String): String? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             youTube
                 .createPlaylist(title, null)
                 .onFailure { Logger.w("PlaylistRepositoryImpl", "Create playlist failed: ${it.message}") }
@@ -789,7 +790,7 @@ internal class PlaylistRepositoryImpl(
                         emit(null)
                     }
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getMixedForYou(): Flow<List<PlaylistsResult>?> =
         flow {
@@ -856,7 +857,7 @@ internal class PlaylistRepositoryImpl(
                         emit(null)
                     }
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun editYourYouTubePlaylist(
         playlistId: String,
@@ -901,7 +902,7 @@ internal class PlaylistRepositoryImpl(
                     if (it is IOException) PlaylistRepository.COVER_NOT_SENT else PlaylistRepository.COVER_REFUSED
                 }
             emit(Resource.Success(note ?: ""))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     private suspend fun restorePrivate(playlistId: String): Boolean =
         youTube
@@ -915,7 +916,7 @@ internal class PlaylistRepositoryImpl(
         makeUnlisted: Boolean,
         rotating: Boolean,
     ): Resource<String> =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val bare = playlistId.removePrefix("VL")
             if (enabled) {
                 if (makeUnlisted) {
@@ -978,7 +979,7 @@ internal class PlaylistRepositoryImpl(
         playlistId: String,
         sort: PlaylistSort,
     ): Boolean =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             youTube
                 .setPlaylistSort(playlistId, sort)
                 .mapCatching { status -> check(status in 200..299) { "HTTP $status" } }
@@ -990,7 +991,7 @@ internal class PlaylistRepositoryImpl(
         playlistId: String,
         items: List<Pair<String, String>>,
     ): Boolean =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             youTube
                 .removePlaylistItems(playlistId, items)
                 .onFailure { Logger.w("PlaylistRepositoryImpl", "Playlist removal on YouTube failed: ${it.message}") }
@@ -1016,21 +1017,21 @@ internal class PlaylistRepositoryImpl(
             writeCollabMarker(bare, false)
             dataStoreManager.putString(playlistCoverKey(bare), "")
             emit(Resource.Success(""))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun insertYourYouTubePlaylist(yourYouTubePlaylist: YourYouTubePlaylistList) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.insertYourYouTubePlaylist(yourYouTubePlaylist)
         }
 
     override suspend fun deleteAllYourYouTubePlaylist() =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.deleteAllYourYouTubePlaylist()
         }
 
     override fun getYourYouTubePlaylistList(emailPageId: String): Flow<YourYouTubePlaylistList?> =
         flow {
             emit(localDataSource.getYourYouTubePlaylistList(emailPageId))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
 }

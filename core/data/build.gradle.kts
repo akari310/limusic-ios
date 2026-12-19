@@ -53,6 +53,9 @@ kotlin {
                 implementation(projects.lastfm)
 
                 implementation(libs.kotlin.stdlib)
+                implementation(libs.okio)
+                // SynchronizedObject for ImportPacing/SpotifyImport locks (no JVM synchronized in commonMain).
+                implementation(libs.atomicfu)
                 // Add KMP dependencies here
                 // Kotlinx serialization
                 implementation(libs.kotlinx.serialization.json)

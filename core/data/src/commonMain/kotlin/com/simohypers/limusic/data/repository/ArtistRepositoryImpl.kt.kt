@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.extension.getFullDataFromDB
 import com.simohypers.limusic.data.parser.parseArtistData
@@ -27,15 +28,15 @@ internal class ArtistRepositoryImpl(
     override fun getAllArtists(limit: Int): Flow<List<ArtistEntity>> =
         flow {
             emit(localDataSource.getAllArtists(limit))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getArtistById(id: String): Flow<ArtistEntity?> =
         flow {
             emit(localDataSource.getArtist(id))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun insertArtist(artistEntity: ArtistEntity) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.insertArtist(artistEntity)
         }
 
@@ -55,17 +56,17 @@ internal class ArtistRepositoryImpl(
         channelId: String,
         nameLogoUrl: String?,
         nameLogoColor: String?,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         localDataSource.updateArtistNameLogo(channelId, nameLogoUrl, nameLogoColor)
     }
 
     override suspend fun getArtistMotion(channelId: String): ArtistMotionEntity? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.getArtistMotion(channelId)
         }
 
     override suspend fun upsertArtistMotion(motion: ArtistMotionEntity) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.upsertArtistMotion(motion)
         }
 
@@ -90,10 +91,10 @@ internal class ArtistRepositoryImpl(
                 // the browseId is refused, so the artist page is asked when the caller has no id.
                 val target =
                     subscribeChannelId
-                        ?: withContext(Dispatchers.IO) { youTube.artist(channelId) }.getOrNull()?.subscribeChannelId
+                        ?: withContext(ioDispatcher) { youTube.artist(channelId) }.getOrNull()?.subscribeChannelId
                         ?: channelId
                 val written =
-                    withContext(Dispatchers.IO) {
+                    withContext(ioDispatcher) {
                         if (followedStatus == 1) youTube.subscribeChannel(target) else youTube.unsubscribeChannel(target)
                     }
                 if (written.isFailure) {
@@ -110,7 +111,7 @@ internal class ArtistRepositoryImpl(
         }
 
     override suspend fun getLibraryArtists(subscriptions: Boolean): List<ArtistsResult>? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val page = youTube.wholeLibrary(if (subscriptions) LIBRARY_SUBSCRIPTIONS else LIBRARY_ARTISTS) ?: return@withContext null
             (page.rows.mapNotNull { it.toLibraryArtist() } + page.cards.mapNotNull { it.toLibraryArtist() }).distinctBy { it.browseId }
         }
@@ -138,7 +139,7 @@ internal class ArtistRepositoryImpl(
                     localDataSource.getFollowedArtists(limit, offset)
                 },
             )
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun updateArtistInLibrary(
         inLibrary: LocalDateTime,
@@ -162,5 +163,5 @@ internal class ArtistRepositoryImpl(
                         emit(Resource.Error<ArtistBrowse>(e.message.toString()))
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 }

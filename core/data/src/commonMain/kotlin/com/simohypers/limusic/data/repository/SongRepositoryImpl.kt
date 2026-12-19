@@ -1,5 +1,6 @@
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.common.MERGING_DATA_TYPE
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.di.LOCAL_PLAYER_HANDLER
@@ -69,12 +70,12 @@ internal class SongRepositoryImpl(
     override fun getAllSongs(limit: Int): Flow<List<SongEntity>> =
         flow {
             emit(localDataSource.getAllSongs(limit))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun setInLibrary(
         videoId: String,
         inLibrary: LocalDateTime,
-    ) = withContext(Dispatchers.IO) { localDataSource.setInLibrary(videoId, inLibrary) }
+    ) = withContext(ioDispatcher) { localDataSource.setInLibrary(videoId, inLibrary) }
 
     override fun getSongsByListVideoId(listVideoId: List<String>): Flow<List<SongEntity>> =
         flow {
@@ -84,7 +85,7 @@ internal class SongRepositoryImpl(
             val songs = localDataSource.getSongByListVideoIdFull(listVideoId)
             val byId = songs.associateBy { it.videoId }
             emit(listVideoId.mapNotNull { byId[it] })
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getDownloadedSongs(): Flow<List<SongEntity>?> =
         flow {
@@ -93,32 +94,32 @@ internal class SongRepositoryImpl(
                     localDataSource.getDownloadedSongs(limit, offset)
                 },
             )
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
-    override suspend fun insertSongs(songs: List<SongEntity>) = withContext(Dispatchers.IO) { localDataSource.insertSongs(songs) }
+    override suspend fun insertSongs(songs: List<SongEntity>) = withContext(ioDispatcher) { localDataSource.insertSongs(songs) }
 
     override suspend fun updateDownloadStates(
         videoIds: List<String>,
         downloadState: Int,
-    ) = withContext(Dispatchers.IO) { localDataSource.updateDownloadStates(videoIds, downloadState) }
+    ) = withContext(ioDispatcher) { localDataSource.updateDownloadStates(videoIds, downloadState) }
 
     override suspend fun reconcileDownloads(
         active: List<String>,
         completed: List<String>,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         localDataSource.resetStaleDownloads(active)
         localDataSource.updateDownloadStates(completed, DownloadState.STATE_DOWNLOADED)
     }
 
-    override suspend fun forgetAllDownloads() = withContext(Dispatchers.IO) { localDataSource.forgetAllDownloads() }
+    override suspend fun forgetAllDownloads() = withContext(ioDispatcher) { localDataSource.forgetAllDownloads() }
 
-    override suspend fun keptVideoIds(): Set<String> = withContext(Dispatchers.IO) { localDataSource.keptVideoIds().toSet() }
+    override suspend fun keptVideoIds(): Set<String> = withContext(ioDispatcher) { localDataSource.keptVideoIds().toSet() }
 
-    override suspend fun keptCollectionCovers(): List<String> = withContext(Dispatchers.IO) { localDataSource.keptCollectionCovers() }
+    override suspend fun keptCollectionCovers(): List<String> = withContext(ioDispatcher) { localDataSource.keptCollectionCovers() }
 
     override fun downloadCount(videoIds: List<String>): Flow<DownloadCount> = localDataSource.downloadCount(videoIds)
 
-    override fun downloadedVideoIds(): Flow<Set<String>> = localDataSource.downloadedVideoIds().map { it.toSet() }.flowOn(Dispatchers.IO)
+    override fun downloadedVideoIds(): Flow<Set<String>> = localDataSource.downloadedVideoIds().map { it.toSet() }.flowOn(ioDispatcher)
 
     override fun getDownloadedVideoIdListFromListVideoIdAsFlow(listVideoId: List<String>) =
         localDataSource.getDownloadedVideoIdListFromListVideoIdAsFlow(listVideoId)
@@ -130,7 +131,7 @@ internal class SongRepositoryImpl(
                     localDataSource.getLikedSongs(limit, offset)
                 },
             )
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     /**
      * The order below is the whole feature.
@@ -142,7 +143,7 @@ internal class SongRepositoryImpl(
      * then the satellite rows that were already orphaned before any of this ran.
      */
     override suspend fun clearHistoryAndOrphanedSongs(): Int =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             persistLiveQueueBeforeSweep()
             localDataSource.deleteAllListens()
             val artists = localDataSource.deleteUnfollowedArtists()
@@ -201,31 +202,31 @@ internal class SongRepositoryImpl(
     override fun getCanvasSong(max: Int): Flow<List<SongEntity>> =
         flow {
             emit(localDataSource.getCanvasSong(max))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getSongById(id: String): Flow<SongEntity?> =
         flow {
             emit(localDataSource.getSong(id))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getSongAsFlow(id: String) = localDataSource.getSongAsFlow(id)
 
     override fun getLikedSongsByArtist(channelId: String): Flow<List<SongEntity>> = localDataSource.getLikedSongsByArtist(channelId)
 
-    override fun insertSong(songEntity: SongEntity): Flow<Long> = flow<Long> { emit(localDataSource.insertSong(songEntity)) }.flowOn(Dispatchers.IO)
+    override fun insertSong(songEntity: SongEntity): Flow<Long> = flow<Long> { emit(localDataSource.insertSong(songEntity)) }.flowOn(ioDispatcher)
 
     override fun updateThumbnailsSongEntity(
         thumbnail: String,
         videoId: String,
-    ): Flow<Int> = flow { emit(localDataSource.updateThumbnailsSongEntity(thumbnail, videoId)) }.flowOn(Dispatchers.IO)
+    ): Flow<Int> = flow { emit(localDataSource.updateThumbnailsSongEntity(thumbnail, videoId)) }.flowOn(ioDispatcher)
 
     override fun updateVideoTypeSongEntity(
         videoType: String,
         videoId: String,
-    ): Flow<Int> = flow { emit(localDataSource.updateVideoTypeSongEntity(videoType, videoId)) }.flowOn(Dispatchers.IO)
+    ): Flow<Int> = flow { emit(localDataSource.updateVideoTypeSongEntity(videoType, videoId)) }.flowOn(ioDispatcher)
 
     override suspend fun updateListenCount(videoId: String) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.updateListenCount(videoId)
         }
 
@@ -233,14 +234,14 @@ internal class SongRepositoryImpl(
         videoId: String,
         playedAt: Long,
         secs: Long,
-    ) = withContext(Dispatchers.IO) { localDataSource.saveListen(videoId, playedAt, secs) }
+    ) = withContext(ioDispatcher) { localDataSource.saveListen(videoId, playedAt, secs) }
 
-    override fun listenTimes() = localDataSource.listenTimes().flowOn(Dispatchers.IO)
+    override fun listenTimes() = localDataSource.listenTimes().flowOn(ioDispatcher)
 
-    override suspend fun getSongPlaysSince(since: Long) = withContext(Dispatchers.IO) { localDataSource.getSongPlaysSince(since) }
+    override suspend fun getSongPlaysSince(since: Long) = withContext(ioDispatcher) { localDataSource.getSongPlaysSince(since) }
 
     override suspend fun resetTotalPlayTime(videoId: String) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.resetTotalPlayTime(videoId)
         }
 
@@ -283,7 +284,7 @@ internal class SongRepositoryImpl(
             val key = LibrarySync.song(videoId)
             if (librarySync.loggedIn()) {
                 val written =
-                    withContext(Dispatchers.IO) {
+                    withContext(ioDispatcher) {
                         if (likeStatus == 1) youTube.addToLiked(videoId) else youTube.removeFromLiked(videoId)
                     }
                 if (written.isFailure) {
@@ -314,7 +315,7 @@ internal class SongRepositoryImpl(
         withContext(Dispatchers.Main) {
             likeEpoch++
             // removelike clears a dislike the same way it clears a like.
-            val written = withContext(Dispatchers.IO) { if (disliked) youTube.dislike(videoId) else youTube.removeFromLiked(videoId) }
+            val written = withContext(ioDispatcher) { if (disliked) youTube.dislike(videoId) else youTube.removeFromLiked(videoId) }
             if (written.isFailure) {
                 Logger.w(TAG, "Dislike on YouTube failed: ${written.exceptionOrNull()?.message}")
                 return@withContext false
@@ -347,7 +348,7 @@ internal class SongRepositoryImpl(
     override suspend fun updateDownloadState(
         videoId: String,
         downloadState: Int,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         localDataSource.updateDownloadState(
             downloadState,
             videoId,
@@ -359,10 +360,10 @@ internal class SongRepositoryImpl(
         offset: Int,
     ) = localDataSource.getRecentSongs(limit, offset)
 
-    override suspend fun getPlayedSongs(limit: Int) = withContext(Dispatchers.IO) { localDataSource.getPlayedSongs(limit) }
+    override suspend fun getPlayedSongs(limit: Int) = withContext(ioDispatcher) { localDataSource.getPlayedSongs(limit) }
 
     override suspend fun getHistory(): List<HistoryDay>? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             youTube
                 .history()
                 .onFailure { Logger.w(TAG, "History failed: ${it.message}") }
@@ -373,7 +374,7 @@ internal class SongRepositoryImpl(
         }
 
     override suspend fun insertSongInfo(songInfo: SongInfoEntity) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.insertSongInfo(songInfo)
         }
 
@@ -382,17 +383,17 @@ internal class SongRepositoryImpl(
 
     override suspend fun recoverQueue(temp: List<Track>) {
         val queueEntity = QueueEntity(listTrack = temp)
-        withContext(Dispatchers.IO) { localDataSource.recoverQueue(queueEntity) }
+        withContext(ioDispatcher) { localDataSource.recoverQueue(queueEntity) }
     }
 
     override suspend fun removeQueue() {
-        withContext(Dispatchers.IO) { localDataSource.deleteQueue() }
+        withContext(ioDispatcher) { localDataSource.deleteQueue() }
     }
 
     override suspend fun getSavedQueue(): Flow<List<QueueEntity>?> =
         flow {
             emit(localDataSource.getQueue())
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     /**
      * With "Play audio version instead of MV in radio" on, a radio plays each recording as a song:
@@ -496,7 +497,7 @@ internal class SongRepositoryImpl(
                         }
                 }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getSongInfo(videoId: String): Flow<SongInfoEntity?> =
         flow {
@@ -534,14 +535,14 @@ internal class SongRepositoryImpl(
                         emit(getSongInfoEntity(videoId).lastOrNull())
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     /**
      * A like still waiting for Sync wins over YouTube's "not liked": the account hasn't heard of it
      * yet. Failures write nothing, and neither does an answer a tap overtook.
      */
     override suspend fun getLibrarySongs(continuation: String?): Pair<List<Track>, String?>? =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val page = youTube.libraryPage(LIBRARY_SONGS, continuation).getOrNull() ?: return@withContext null
             // The shelf opens with a "Shuffle all" row, which has no video and drops out here.
             val songs = page.rows.mapNotNull { PlaylistPage.fromMusicResponsiveListItemRenderer(it) }.toListTrack()
@@ -553,7 +554,7 @@ internal class SongRepositoryImpl(
     override suspend fun refreshLikeFromYouTube(videoId: String): Track? {
         if (!librarySync.loggedIn()) return null
         val epoch = likeEpoch
-        val info = withContext(Dispatchers.IO) { youTube.getWatchInfo(videoId) }.getOrNull() ?: return null
+        val info = withContext(ioDispatcher) { youTube.getWatchInfo(videoId) }.getOrNull() ?: return null
         val row = info.row?.toTrack()
         // The same answer fills a song stored without links, at no extra request.
         if (row != null && localDataSource.getSong(videoId)?.missesLinks() == true) {
@@ -595,7 +596,7 @@ internal class SongRepositoryImpl(
             suspend fun nextSyncIn(ms: Long) = dataStoreManager.putString(LIKED_MUSIC_NEXT, "${now + ms} $account")
             nextSyncIn(LIKED_MUSIC_SYNC_EVERY_MS)
             val walked = dataStoreManager.getString(LIKED_MUSIC_WALKED).first() == account
-            val likedBefore = withContext(Dispatchers.IO) { localDataSource.likedSongIds() }.toSet()
+            val likedBefore = withContext(ioDispatcher) { localDataSource.likedSongIds() }.toSet()
             val seen = mutableSetOf<String>()
             // The page fetches already bring stored songs in line (LibrarySync.adoptLikes).
             var page =
@@ -606,7 +607,7 @@ internal class SongRepositoryImpl(
                     ?.let { it.first.tracks to it.second }
             repeat(LIKED_MUSIC_MAX_PAGES) {
                 val (tracks, next) = page ?: return nextSyncIn(LIKED_MUSIC_BACKOFF_MS)
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     localDataSource.insertSongs(tracks.map { it.toSongEntity().copy(inLibrary = Config.REMOVED_SONG_DATE_TIME) })
                 }
                 seen += tracks.map { it.videoId }
@@ -637,7 +638,7 @@ internal class SongRepositoryImpl(
     override suspend fun fillMissingLinks(videoId: String) {
         val song = localDataSource.getSong(videoId) ?: return
         if (!song.missesLinks() || !linkLookups.add(videoId)) return
-        val row = withContext(Dispatchers.IO) { youTube.getWatchInfo(videoId) }.getOrNull()?.row ?: return
+        val row = withContext(ioDispatcher) { youTube.getWatchInfo(videoId) }.getOrNull()?.row ?: return
         // An existing row takes only the repairs: links where it had none, an album where it had none.
         localDataSource.insertSong(row.toTrack().toSongEntity())
     }
@@ -668,7 +669,7 @@ internal class SongRepositoryImpl(
                         emit(Resource.Error<Pair<List<Track>, String?>>(exception.message.toString()))
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getRadioFromEndpoint(endpoint: YouTubeWatchEndpoint): Flow<Resource<Pair<List<Track>, String?>>> =
         flow {

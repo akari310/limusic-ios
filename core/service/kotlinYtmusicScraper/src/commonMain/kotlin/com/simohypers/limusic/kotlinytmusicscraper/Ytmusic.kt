@@ -287,7 +287,7 @@ class Ytmusic {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.w(TAG, "HLS playlist fetch failed: ${e.javaClass.simpleName}")
+            Logger.w(TAG, "HLS playlist fetch failed: ${e::class.simpleName}")
             null
         }
 
@@ -320,7 +320,7 @@ class Ytmusic {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.w(TAG, "$client stream probe got no answer: ${e.javaClass.simpleName} ${e.message?.substringBefore('?')}")
+            Logger.w(TAG, "$client stream probe got no answer: ${e::class.simpleName} ${e.message?.substringBefore('?')}")
             null
         }
 

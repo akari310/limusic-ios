@@ -1,5 +1,6 @@
 package com.simohypers.limusic.ui.screen.other
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.ui.theme.rounded
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,7 +82,6 @@ import com.simohypers.limusic.ui.icon.UnfoldLess
 import com.simohypers.limusic.ui.icon.UnfoldMore
 import com.simohypers.limusic.ui.theme.LocalIsDarkTheme
 import com.simohypers.limusic.ui.theme.typo
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -168,7 +168,7 @@ fun AppLogScreen(
             if (!isPaused) {
                 val (app, errors) =
                     tailLock.withLock {
-                        withContext(Dispatchers.IO) {
+                        withContext(ioDispatcher) {
                             (if (appTail.poll()) appTail.lines else null) to
                                 (if (errorTail.poll()) errorTail.lines else null)
                         }

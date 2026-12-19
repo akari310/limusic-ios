@@ -20,6 +20,7 @@ import com.simohypers.limusic.ui.theme.typo
 import com.simohypers.limusic.common.Config.REMOVED_SONG_DATE_TIME
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import com.simohypers.limusic.utils.monthFullName
 import kotlinx.datetime.number
 import limusic.composeapp.generated.resources.Res
 import limusic.composeapp.generated.resources.liked_earlier
@@ -28,8 +29,6 @@ import limusic.composeapp.generated.resources.liked_this_week
 import limusic.composeapp.generated.resources.today
 import limusic.composeapp.generated.resources.yesterday
 import org.jetbrains.compose.resources.stringResource
-import java.time.format.TextStyle
-import java.util.Locale
 
 /** A list heading for when something happened: liked songs by when they were liked, plays by day. */
 sealed interface DateBucket {
@@ -81,11 +80,7 @@ fun DateBucket.label(today: LocalDate): String =
         DateBucket.Month -> stringResource(Res.string.liked_this_month)
         DateBucket.Earlier -> stringResource(Res.string.liked_earlier)
         is DateBucket.InMonth -> {
-            val name =
-                java.time.Month
-                    .of(month)
-                    .getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault())
-                    .replaceFirstChar { it.titlecase(Locale.getDefault()) }
+            val name = monthFullName(month)
             if (year == today.year) name else "$name $year"
         }
     }

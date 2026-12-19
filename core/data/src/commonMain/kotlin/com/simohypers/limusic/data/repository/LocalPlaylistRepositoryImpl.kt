@@ -2,6 +2,7 @@
 
 package com.simohypers.limusic.data.repository
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.data.db.Converters
 import com.simohypers.limusic.data.db.datasource.LocalDataSource
 import com.simohypers.limusic.data.io.readLocalImageBytes
@@ -27,7 +28,6 @@ import com.simohypers.limusic.kotlinytmusicscraper.pages.NextPage
 import com.simohypers.limusic.kotlinytmusicscraper.pages.SearchPage
 import com.simohypers.limusic.kotlinytmusicscraper.parser.getPlaylistContinuation
 import com.simohypers.limusic.logger.Logger
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -55,17 +55,17 @@ internal class LocalPlaylistRepositoryImpl(
                     localDataSource.getAllLocalPlaylists(limit, offset)
                 }
             emit(list)
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun updateLocalPlaylistTracks(
         tracks: List<String>,
         id: Long,
-    ) = withContext(Dispatchers.IO) { localDataSource.updateLocalPlaylistTracks(tracks, id) }
+    ) = withContext(ioDispatcher) { localDataSource.updateLocalPlaylistTracks(tracks, id) }
 
     override suspend fun updateLocalPlaylistDownloadState(
         downloadState: Int,
         id: Long,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         localDataSource.updateLocalPlaylistDownloadState(
             downloadState,
             id,
@@ -75,7 +75,7 @@ internal class LocalPlaylistRepositoryImpl(
     override suspend fun updateLocalPlaylistYouTubePlaylistSyncState(
         id: Long,
         syncState: Int,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(ioDispatcher) {
         localDataSource.updateLocalPlaylistYouTubePlaylistSyncState(id, syncState)
     }
 
@@ -90,10 +90,10 @@ internal class LocalPlaylistRepositoryImpl(
         id: Long,
         query: String,
     ): Flow<List<Pair<SongEntity, PairSongLocalPlaylist>>> =
-        flow { emit(withSongs(localDataSource.searchPlaylistPairSong(id, query))) }.flowOn(Dispatchers.IO)
+        flow { emit(withSongs(localDataSource.searchPlaylistPairSong(id, query))) }.flowOn(ioDispatcher)
 
     override fun playlistTracks(id: Long): Flow<List<Pair<SongEntity, PairSongLocalPlaylist>>> =
-        localDataSource.playlistPairsFlow(id).map { withSongs(it) }.flowOn(Dispatchers.IO)
+        localDataSource.playlistPairsFlow(id).map { withSongs(it) }.flowOn(ioDispatcher)
 
     /** The song behind each row, in the rows' order. */
     private suspend fun withSongs(pairs: List<PairSongLocalPlaylist>): List<Pair<SongEntity, PairSongLocalPlaylist>> {
@@ -120,7 +120,7 @@ internal class LocalPlaylistRepositoryImpl(
         }
 
     override suspend fun createLocalPlaylist(title: String): Long =
-        withContext(Dispatchers.IO) { localDataSource.insertLocalPlaylist(LocalPlaylistEntity(title = title)) }
+        withContext(ioDispatcher) { localDataSource.insertLocalPlaylist(LocalPlaylistEntity(title = title)) }
 
     override fun deleteLocalPlaylist(
         id: Long,
@@ -158,7 +158,7 @@ internal class LocalPlaylistRepositoryImpl(
             }.onFailure {
                 emit(LocalResource.Error<String>(it.message ?: errorMessage))
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun updateThumbnailLocalPlaylist(
         id: Long,
@@ -181,7 +181,7 @@ internal class LocalPlaylistRepositoryImpl(
         }.onFailure {
             emit(LocalResource.Error<String>(it.message ?: "Error updating playlist thumbnail"))
         }
-    }.flowOn(Dispatchers.IO)
+    }.flowOn(ioDispatcher)
 
     override fun updateDownloadState(
         id: Long,
@@ -198,7 +198,7 @@ internal class LocalPlaylistRepositoryImpl(
      * user picked, then the copy on the phone goes. Answers the new playlist's id.
      */
     override suspend fun moveLocalPlaylistToYouTube(id: Long): Result<String> =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             runCatching {
                 val playlist = localDataSource.getLocalPlaylist(id) ?: error("Playlist not found")
                 val ytId = youTube.createPlaylist(playlist.title, playlist.tracks).getOrThrow().playlistId
@@ -320,7 +320,7 @@ internal class LocalPlaylistRepositoryImpl(
                         emit(LocalResource.Error<String>("$errorMessage: ${it.message}"))
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun removeTrackFromLocalPlaylist(
         id: Long,
@@ -360,7 +360,7 @@ internal class LocalPlaylistRepositoryImpl(
                     emit(LocalResource.Error<String>("$errorMessage: SetVideoId is null"))
                 }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     /**
      * The stored entry of [videoId] in the YouTube playlist [youtubePlaylistId], matched with and
@@ -448,7 +448,7 @@ internal class LocalPlaylistRepositoryImpl(
                         emit(LocalResource.Error(exception.message ?: "Error"))
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getYouTubeSetVideoId(youtubePlaylistId: String): Flow<List<SetVideoIdEntity>> =
         flow {
@@ -538,7 +538,7 @@ internal class LocalPlaylistRepositoryImpl(
                         emit(emptyList())
                     }
             }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun addYouTubePlaylistItem(
         youtubePlaylistId: String,
@@ -566,10 +566,10 @@ internal class LocalPlaylistRepositoryImpl(
                 }.onFailure {
                     emit(LocalResource.Error("FAILED"))
                 }
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override suspend fun insertPairSongLocalPlaylist(pairSongLocalPlaylist: PairSongLocalPlaylist) =
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             localDataSource.insertPairSongLocalPlaylist(pairSongLocalPlaylist)
         }
 
@@ -579,7 +579,7 @@ internal class LocalPlaylistRepositoryImpl(
     ): Flow<List<PairSongLocalPlaylist>?> =
         flow {
             emit(localDataSource.getPlaylistPairSongByListPosition(playlistId, listPosition))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun getPlaylistPairOfSong(
         playlistId: Long,
@@ -592,7 +592,7 @@ internal class LocalPlaylistRepositoryImpl(
                     playlistId,
                 ),
             )
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     override fun changePositionOfSongInPlaylist(
         playlistId: Long,
@@ -607,7 +607,7 @@ internal class LocalPlaylistRepositoryImpl(
             )
             delay(100)
             emit("Position updated")
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     /**
      * Move a song within a synced playlist.
@@ -696,7 +696,7 @@ internal class LocalPlaylistRepositoryImpl(
             }
 
             emit(LocalResource.Success("Position updated"))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 
     /**
      * Move a song within an unsynced local playlist.
@@ -721,5 +721,5 @@ internal class LocalPlaylistRepositoryImpl(
             }
 
             emit(LocalResource.Success("Position updated"))
-        }.flowOn(Dispatchers.IO)
+        }.flowOn(ioDispatcher)
 }

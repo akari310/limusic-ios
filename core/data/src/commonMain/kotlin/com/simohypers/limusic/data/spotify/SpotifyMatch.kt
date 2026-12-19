@@ -1,7 +1,6 @@
 package com.simohypers.limusic.data.spotify
 
 import com.simohypers.limusic.kotlinytmusicscraper.models.SongItem
-import java.text.Normalizer
 import kotlin.math.abs
 
 // What each Spotify track is on YouTube Music: the scoring, the search query, and the order an
@@ -38,10 +37,17 @@ data class Answer(
 )
 
 private fun isMark(cp: Int): Boolean =
-    when (Character.getType(cp).toByte()) {
-        Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true
-        else -> false
-    }
+    cp in 0x0300..0x036F || cp in 0x1AB0..0x1AFF || cp in 0x1DC0..0x1DFF || cp in 0x20D0..0x20FF || cp in 0xFE20..0xFE2F
+
+// NFKD + category filter without java.text.Normalizer: Latin-1/Latin-A precomposed letters fold to
+// their bare letter, combining marks drop, everything else keeps its own letter.
+private const val ACCENTED = "\u00C0\u00C1\u00C2\u00C3\u00C4\u00C5\u00C7\u00C8\u00C9\u00CA\u00CB\u00CC\u00CD\u00CE\u00CF\u00D1\u00D2\u00D3\u00D4\u00D5\u00D6\u00D8\u00D9\u00DA\u00DB\u00DC\u00DD\u00E0\u00E1\u00E2\u00E3\u00E4\u00E5\u00E7\u00E8\u00E9\u00EA\u00EB\u00EC\u00ED\u00EE\u00EF\u00F1\u00F2\u00F3\u00F4\u00F5\u00F6\u00F8\u00F9\u00FA\u00FB\u00FC\u00FD\u00FF\u0100\u0101\u0102\u0103\u0104\u0105\u0106\u0107\u0108\u0109\u010A\u010B\u010C\u010D\u010E\u010F\u0112\u0113\u0114\u0115\u0116\u0117\u0118\u0119\u011A\u011B\u0128\u0129\u012A\u012B\u012E\u012F\u0130\u0131\u0143\u0144\u0147\u0148\u014C\u014D\u0150\u0151\u0154\u0155\u0158\u0159\u015A\u015B\u015E\u015F\u0160\u0161\u0162\u0163\u0164\u0165\u016E\u016F\u0170\u0171\u0178\u0179\u017A\u017B\u017C\u017D\u017E"
+private const val PLAIN = "AAAAAACEEEEIIIINOOOOOOUUUUYaaaaaaceeeeiiiinoooooouuuuyyAaAaAaCcCcCcCcDdEeEeEeEeGgHhIiIiIiIiIJjKkLlLlLlLlNnNnOoOoRrRrSsSsSsSsTtTtUuUuUuWwYyZzZz"
+
+private fun foldAccent(ch: Char): Char? {
+    val i = ACCENTED.indexOf(ch)
+    return if (i >= 0) PLAIN[i] else null
+}
 
 /**
  * Lowercase, accents off, apostrophes gone ("don't" is "dont"), `&` as "and", anything else that
@@ -49,13 +55,32 @@ private fun isMark(cp: Int): Boolean =
  */
 internal fun norm(s: String): String {
     val out = StringBuilder(s.length)
-    Normalizer.normalize(s, Normalizer.Form.NFKD).codePoints().forEach { c ->
+    var i = 0
+    while (i < s.length) {
+        val c = s.codePointAt(i)
+        i += s.charCount(c)
         when {
             isMark(c) -> {}
             c == '\''.code || c == 0x2019 || c == '`'.code -> {}
             c == '&'.code -> out.append(" and ")
-            Character.isLetterOrDigit(c) -> out.append(String(Character.toChars(c)).lowercase())
-            else -> out.append(' ')
+            c > 0xFFFF -> {
+                val lower = String(intArrayOf(c), 0, 1).lowercase()
+                var k = 0
+                while (k < lower.length) {
+                    val cp = lower.codePointAt(k)
+                    out.appendCodePoint(cp)
+                    k += lower.charCount(cp)
+                }
+            }
+            else -> {
+                val ch = c.toChar()
+                val folded = foldAccent(ch)
+                when {
+                    folded != null -> out.append(folded.lowercaseChar())
+                    ch.isLetterOrDigit() -> out.append(ch.lowercaseChar())
+                    else -> out.append(' ')
+                }
+            }
         }
     }
     return out.split(' ').filter { it.isNotEmpty() }.joinToString(" ")

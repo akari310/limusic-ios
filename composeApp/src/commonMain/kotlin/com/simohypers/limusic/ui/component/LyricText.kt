@@ -12,13 +12,27 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
-import java.text.Bidi
 
 @Composable
 internal fun rememberLyricLayoutDirection(text: String): LayoutDirection =
     remember(text) {
-        if (Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight()) LayoutDirection.Ltr else LayoutDirection.Rtl
+        if (firstStrongIsRtl(text)) LayoutDirection.Rtl else LayoutDirection.Ltr
     }
+
+/**
+ * The bidi algorithm's paragraph level: the first strong character decides the base direction.
+ * Hebrew, Arabic, Syriac, Thaana, NKo and the presentation forms count as RTL; Latin, Greek and
+ * Cyrillic as LTR. No strong character falls back to LTR.
+ */
+private fun firstStrongIsRtl(text: String): Boolean {
+    for (ch in text) {
+        when (ch) {
+            in '\u0590'..'\u08FF', in '\uFB1D'..'\uFDFF', in '\uFE70'..'\uFEFF' -> return true
+            in 'A'..'Z', in 'a'..'z', in '\u00C0'..'\u02AF', in '\u0370'..'\u052F' -> return false
+        }
+    }
+    return false
+}
 
 /**
  * A lyric and its subtitles share an edge, while each text keeps its own reading direction.

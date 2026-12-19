@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.simohypers.limusic.extension.ParsedRichSyncLine
-import java.text.BreakIterator
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
@@ -141,37 +140,69 @@ internal fun heldLetters(
 private fun String.separable(): Boolean {
     var i = 0
     while (i < length) {
-        val cp = codePointAt(i)
-        val script = Character.UnicodeScript.of(cp)
+        val cp = codePointAt(this, i)
         val ok =
-            script == Character.UnicodeScript.LATIN ||
-                script == Character.UnicodeScript.GREEK ||
-                script == Character.UnicodeScript.CYRILLIC ||
-                when (Character.getType(cp).toByte()) {
-                    Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK,
-                    Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER,
-                    Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.START_PUNCTUATION,
-                    Character.END_PUNCTUATION, Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION,
-                    Character.OTHER_PUNCTUATION,
-                    -> true
-                    else -> false
-                }
+            isLatinGreekCyrillic(cp) ||
+                (cp <= 0xFFFF && isSeparableBmp(cp))
         if (!ok) return false
-        i += Character.charCount(cp)
+        i += if (cp > 0xFFFF) 2 else 1
     }
     return true
 }
 
+// java.lang.Character is JVM-only; these are the ranges the letter-by-letter glow allows.
+private fun isLatinGreekCyrillic(cp: Int): Boolean =
+    cp in 0x0041..0x024F || cp in 0x1E00..0x1EFF || cp in 0x0370..0x03FF || cp in 0x0400..0x052F
+
+private fun isSeparableBmp(cp: Int): Boolean =
+    when (Char(cp).category) {
+        CharCategory.NON_SPACING_MARK, CharCategory.ENCLOSING_MARK, CharCategory.COMBINING_SPACING_MARK,
+        CharCategory.DECIMAL_DIGIT_NUMBER, CharCategory.LETTER_NUMBER, CharCategory.OTHER_NUMBER,
+        CharCategory.CONNECTOR_PUNCTUATION, CharCategory.DASH_PUNCTUATION, CharCategory.START_PUNCTUATION,
+        CharCategory.END_PUNCTUATION, CharCategory.INITIAL_QUOTE_PUNCTUATION, CharCategory.FINAL_QUOTE_PUNCTUATION,
+        CharCategory.OTHER_PUNCTUATION,
+        -> true
+        else -> false
+    }
+
+private fun codePointAt(s: String, i: Int): Int {
+    val c = s[i]
+    if (c.isHighSurrogate() && i + 1 < s.length) {
+        val d = s[i + 1]
+        if (d.isLowSurrogate()) return 0x10000 + ((c.code - 0xD800) shl 10) + (d.code - 0xDC00)
+    }
+    return c.code
+}
+
+private fun isGraphemeExtend(cp: Int): Boolean {
+    if (cp == 0x200D || cp in 0xFE00..0xFE0F || cp in 0x1F3FB..0x1F3FF) return true
+    if (cp > 0xFFFF) return false
+    return when (Char(cp).category) {
+        CharCategory.NON_SPACING_MARK, CharCategory.ENCLOSING_MARK, CharCategory.COMBINING_SPACING_MARK -> true
+        else -> false
+    }
+}
+
+/** BreakIterator's character breaks, for the Latin/Greek/Cyrillic text the glow accepts: base + marks, ZWJ joins. */
 private fun graphemes(text: String): List<String> {
-    val it = BreakIterator.getCharacterInstance()
-    it.setText(text)
     val out = mutableListOf<String>()
-    var start = it.first()
-    var end = it.next()
-    while (end != BreakIterator.DONE) {
-        out += text.substring(start, end)
-        start = end
-        end = it.next()
+    var i = 0
+    while (i < text.length) {
+        val start = i
+        val cp = codePointAt(text, i)
+        i += if (cp > 0xFFFF) 2 else 1
+        while (i < text.length) {
+            val next = codePointAt(text, i)
+            if (next == 0x200D) {
+                i += 1
+                if (i < text.length) i += if (codePointAt(text, i) > 0xFFFF) 2 else 1
+            } else if (isGraphemeExtend(next)) {
+                i += if (next > 0xFFFF) 2 else 1
+            } else {
+                break
+            }
+        }
+        out += text.substring(start, i)
     }
     return out
 }

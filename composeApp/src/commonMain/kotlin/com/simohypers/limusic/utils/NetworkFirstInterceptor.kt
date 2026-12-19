@@ -1,5 +1,6 @@
 package com.simohypers.limusic.utils
 
+import com.simohypers.limusic.common.ioDispatcher
 import coil3.ImageLoader
 import coil3.annotation.InternalCoilApi
 import coil3.Extras
@@ -16,16 +17,16 @@ import coil3.request.SuccessResult
 import com.simohypers.limusic.common.Connectivity
 import com.simohypers.limusic.logger.Logger
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
+import io.ktor.utils.io.errors.IOException
+import kotlin.concurrent.AtomicReference
+import kotlin.random.Random
+import kotlin.time.Clock
 
 /**
  * HTTP(S) images use cache for 24 hours. After that the cached copy still shows at once and a
@@ -41,7 +42,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class NetworkFirstInterceptor(
     private val ttlMillis: Long = 24L * 60 * 60 * 1000,
-    private val nowMillis: () -> Long = { System.currentTimeMillis() },
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val imageLoader: () -> ImageLoader,
 ) : Interceptor {
     init {
@@ -54,7 +55,7 @@ class NetworkFirstInterceptor(
     }
 
     private val requestLocks = mutableMapOf<String, RequestLock>()
-    private val refreshing = ConcurrentHashMap.newKeySet<String>()
+    private val refreshing = AtomicReference<Set<String>>(emptySet())
     private val registryMutex = Mutex()
 
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
@@ -138,7 +139,7 @@ class NetworkFirstInterceptor(
 
         // Keep a successfully decoded stale image alive while refreshing. A failed refresh can
         // return it even if another request evicts its disk entry in the meantime.
-        val temporaryKey = "coil-network-first:${UUID.randomUUID()}"
+        val temporaryKey = "coil-network-first:${randomKey()}"
         val networkRequest = request.newBuilder()
             .memoryCachePolicy(if (request.memoryCachePolicy.writeEnabled) CachePolicy.WRITE_ONLY else CachePolicy.DISABLED)
             .diskCachePolicy(if (request.diskCachePolicy.writeEnabled) CachePolicy.WRITE_ONLY else CachePolicy.DISABLED)
@@ -192,7 +193,7 @@ class NetworkFirstInterceptor(
             throw cancelled
         } finally {
             // Cancellation must propagate, but it must not leave completed staging entries behind.
-            withContext(NonCancellable + Dispatchers.IO) {
+            withContext(NonCancellable + ioDispatcher) {
                 try {
                     diskCache?.remove(temporaryKey)
                 } catch (error: Exception) {
@@ -209,13 +210,13 @@ class NetworkFirstInterceptor(
         request: ImageRequest,
         diskKey: String,
     ) {
-        if (!refreshing.add(diskKey)) return
+        if (!markRefreshing(diskKey)) return
         val refreshRequest = request.newBuilder()
             .target(null)
             .listener(
-                onCancel = { refreshing.remove(diskKey) },
-                onError = { _, _ -> refreshing.remove(diskKey) },
-                onSuccess = { _, _ -> refreshing.remove(diskKey) },
+                onCancel = { clearRefreshing(diskKey) },
+                onError = { _, _ -> clearRefreshing(diskKey) },
+                onSuccess = { _, _ -> clearRefreshing(diskKey) },
             )
             // The caller's size resolver belongs to its view; the size it settled on keeps the RAM key.
             .size(chain.size)
@@ -237,7 +238,7 @@ class NetworkFirstInterceptor(
     }
 
     @OptIn(InternalCoilApi::class)
-    private suspend fun readCachedAt(diskCache: DiskCache?, key: String): Long? = withContext(Dispatchers.IO) {
+    private suspend fun readCachedAt(diskCache: DiskCache?, key: String): Long? = withContext(ioDispatcher) {
         if (diskCache == null) return@withContext null
         try {
             diskCache.openSnapshot(key)?.use { snapshot ->
@@ -254,7 +255,7 @@ class NetworkFirstInterceptor(
         diskCache: DiskCache,
         temporaryKey: String,
         diskKey: String,
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): Boolean = withContext(ioDispatcher) {
         try {
             val snapshot = diskCache.openSnapshot(temporaryKey) ?: return@withContext false
             snapshot.use {
@@ -277,6 +278,28 @@ class NetworkFirstInterceptor(
             Logger.w("Coil", "Could not update image cache (${error::class.simpleName})")
             false
         }
+    }
+
+    // Coil's listener and background refresh run on several threads: a CAS set, no JVM map.
+    private fun markRefreshing(key: String): Boolean {
+        while (true) {
+            val current = refreshing.value
+            if (key in current) return false
+            if (refreshing.compareAndSet(current, current + key)) return true
+        }
+    }
+
+    private fun clearRefreshing(key: String) {
+        while (true) {
+            val current = refreshing.value
+            if (key !in current) return
+            if (refreshing.compareAndSet(current, current - key)) return
+        }
+    }
+
+    private fun randomKey(): String {
+        fun part() = Random.nextLong().toULong().toString(16).padStart(16, '0')
+        return part() + part()
     }
 
     private fun updateMemoryEntry(

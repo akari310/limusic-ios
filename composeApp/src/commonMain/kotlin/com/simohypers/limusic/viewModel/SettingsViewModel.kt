@@ -1,5 +1,6 @@
 package com.simohypers.limusic.viewModel
 
+import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.domain.repository.LyricsCanvasRepository
 import com.simohypers.limusic.domain.data.model.lyrics.LyricsSource
 import androidx.lifecycle.viewModelScope
@@ -419,7 +420,7 @@ class SettingsViewModel(
     }
 
     fun setAudioFilesFolder(uri: String?) {
-        viewModelScope.launch(Dispatchers.IO) { pickAudioFilesNative(uri) }
+        viewModelScope.launch(ioDispatcher) { pickAudioFilesNative(uri) }
     }
 
     fun setUpdateBanner(enabled: Boolean) {
@@ -1011,7 +1012,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             runCatching {
                 makeToast(getString(Res.string.backup_in_progress))
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     backupNative(commonRepository, uri, backupDownloaded.value)
                 }
             }.onSuccess {
@@ -1030,7 +1031,7 @@ class SettingsViewModel(
     fun restore(uri: Uri) {
         viewModelScope.launch {
             makeToast(getString(Res.string.restore_in_progress))
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 runCatching {
                     restoreNative(commonRepository, uri) {
                         getData()

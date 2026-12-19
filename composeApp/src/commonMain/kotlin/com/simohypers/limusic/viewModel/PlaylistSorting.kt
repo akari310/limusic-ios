@@ -13,8 +13,6 @@ import com.simohypers.limusic.domain.utils.PlaylistSort.PLAYS
 import com.simohypers.limusic.domain.utils.PlaylistSort.TITLE
 import com.simohypers.limusic.domain.utils.PlaylistSort.TOP
 import com.simohypers.limusic.domain.utils.toTrack
-import java.text.Collator
-import java.util.IdentityHashMap
 
 // Desktop's playlist sorting (ui/src/lib/sort.ts). Wherever YouTube offers a sort menu it orders the
 // playlist itself, and remembers it, so the page asks it for an ordered list (PlaylistViewModel).
@@ -72,8 +70,31 @@ fun storedExactly(
 fun fetchSort(sort: PlaylistSort) = if (sort == PLAYS) DEFAULT else sort
 
 // Desktop's Intl.Collator(numeric, base): case and accents ignored, digit runs compared as numbers.
-private val collator = Collator.getInstance().apply { strength = Collator.PRIMARY }
 private val runs = Regex("\\d+|\\D+")
+
+private val ACCENTS: Map<Char, Char> =
+    mapOf(
+        'à' to 'a', 'á' to 'a', 'â' to 'a', 'ã' to 'a', 'ä' to 'a', 'å' to 'a',
+        'ç' to 'c',
+        'è' to 'e', 'é' to 'e', 'ê' to 'e', 'ë' to 'e',
+        'ì' to 'i', 'í' to 'i', 'î' to 'i', 'ï' to 'i',
+        'ñ' to 'n',
+        'ò' to 'o', 'ó' to 'o', 'ô' to 'o', 'õ' to 'o', 'ö' to 'o', 'ø' to 'o',
+        'ù' to 'u', 'ú' to 'u', 'û' to 'u', 'ü' to 'u',
+        'ý' to 'y', 'ÿ' to 'y',
+        'ğ' to 'g', 'ş' to 's', 'ı' to 'i', 'đ' to 'd', 'ł' to 'l', 'ž' to 'z', 'š' to 's', 'č' to 'c',
+    )
+
+/** Collator PRIMARY in common code: lowercase, no accents, combining marks dropped. */
+private fun foldForCompare(s: String): String {
+    val lower = s.lowercase()
+    val out = StringBuilder(lower.length)
+    for (ch in lower) {
+        if (ch in '\u0300'..'\u036F') continue
+        out.append(ACCENTS[ch] ?: ch)
+    }
+    return out.toString()
+}
 
 private fun compareText(
     a: String,
@@ -89,7 +110,7 @@ private fun compareText(
                 val (m, n) = p.trimStart('0') to q.trimStart('0')
                 if (m.length != n.length) m.length.compareTo(n.length) else m.compareTo(n)
             } else {
-                collator.compare(p, q)
+                foldForCompare(p).compareTo(foldForCompare(q))
             }
         if (c != 0) return c
     }
@@ -150,9 +171,18 @@ fun sortPhonePlaylist(
 ): List<Pair<SongEntity, PairSongLocalPlaylist>> {
     if (sort.isDefault || rows.size < 2) return rows
     val base = if (sort.sort == NEWEST || sort.sort == OLDEST) rows.sortedBy { it.second.inPlaylist } else rows
-    // By identity, not videoId: a song can sit in a playlist twice.
-    val row = IdentityHashMap<Track, Pair<SongEntity, PairSongLocalPlaylist>>()
-    val tracks = base.map { r -> r.first.toTrack().also { row[it] = r } }
+    // By identity, not videoId: a song can sit in a playlist twice. toTrack() makes a fresh Track
+    // per row, so the sorted list still points at those instances and can be matched with ===.
+    val pairs = base.map { r -> r.first.toTrack() to r }
+    val tracks = pairs.map { it.first }
     val plays = rows.associate { it.first.videoId to it.first.totalPlayTime }
-    return sortTracks(tracks, sort.sort, baseNewestFirst = false, desc = sort.desc, plays = plays).map { row.getValue(it) }
+    val sorted = sortTracks(tracks, sort.sort, baseNewestFirst = false, desc = sort.desc, plays = plays)
+    val used = BooleanArray(pairs.size)
+    return sorted.map { track ->
+        var i = 0
+        while (i < pairs.size && (used[i] || pairs[i].first !== track)) i++
+        if (i == pairs.size) return@map pairs.last().second
+        used[i] = true
+        pairs[i].second
+    }
 }
