@@ -120,6 +120,7 @@ import com.simohypers.limusic.ui.screen.player.content.expressive.ExpressiveTran
 import com.simohypers.limusic.ui.screen.player.content.expressive.WavySeekBar
 import com.simohypers.limusic.ui.theme.LocalArtworkColors
 import com.simohypers.limusic.ui.theme.LocalIsDarkTheme
+import com.simohypers.limusic.ui.theme.toArtworkAccent
 import com.simohypers.limusic.ui.theme.typo
 import com.simohypers.limusic.viewModel.UIEvent
 import kotlinx.coroutines.delay
@@ -178,7 +179,8 @@ internal fun NowPlayingExpressiveTheme(
     // sleeve came out green). The app's accent, already the cover's, stands in until it resolves.
     // Read off the pager's covers, blended as they slide, so the page changes with the cover on a
     // swipe or a skip instead of after the new cover has loaded.
-    val seedColor = rememberPagerCoverColor(state) ?: MaterialTheme.colorScheme.primary
+    val rawPick = rememberPagerCoverColor(state)
+    val seedColor = rawPick?.let { toArtworkAccent(it, LocalIsDarkTheme.current) } ?: MaterialTheme.colorScheme.primary
     // A slide is followed exactly. Anything else (a colour read late, a jump across the queue)
     // GLIDES: a whole tonal scheme snapping at once reads as a flash.
     val animatedSeedColor by animateColorAsState(

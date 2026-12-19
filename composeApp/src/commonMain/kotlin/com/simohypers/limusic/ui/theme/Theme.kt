@@ -393,11 +393,11 @@ fun themeScheme(
 ): ColorScheme {
     val theme = appearance.theme
     if (theme == ThemePreset.MATERIAL_YOU) {
-        val seed = artwork ?: appearance.accentColor
+        val seed = artwork?.let { toArtworkAccent(it, isDark) } ?: appearance.accentColor
         if (seed == null && wallpaper != null) return wallpaper
         return dynamicColorScheme(seedColor = seed ?: MaterialYouSeed, isDark = isDark, style = PaletteStyle.TonalSpot)
     }
-    val accent = artwork?.let { artworkAccent(it, isDark) } ?: appearance.accentColor?.let { userAccent(it, isDark) }
+    val accent = artwork?.let { toArtworkAccent(it, isDark) } ?: appearance.accentColor?.let { userAccent(it, isDark) }
     var scheme =
         when (theme) {
             ThemePreset.DEFAULT ->
@@ -496,15 +496,6 @@ private fun userAccent(
     return if (tone == hct.tone) color else Color(Hct.from(hct.hue, hct.chroma, tone).toInt())
 }
 
-/** A cover's colour pulled to the tone the mode needs, as desktop's artcolor.ts `toAccent` does. */
-private fun artworkAccent(
-    color: Color,
-    isDark: Boolean,
-): Color {
-    val hct = Hct.fromInt(color.toArgb())
-    return Color(Hct.from(hct.hue, maxOf(hct.chroma, 30.0), if (isDark) 70.0 else 40.0).toInt())
-}
-
 /** Text on an accent fill: desktop's two neutrals, picked by perceived brightness (color.ts `isLight`). */
 fun onAccent(color: Color): Color {
     val hsp = sqrt(0.299f * color.red * color.red + 0.587f * color.green * color.green + 0.114f * color.blue * color.blue)
@@ -554,7 +545,7 @@ private fun ColorScheme.withArtworkFills(
     artwork: Color,
     isDark: Boolean,
 ): ColorScheme {
-    val hue = Hct.fromInt(artwork.toArgb()).hue
+    val hue = artworkHue(artwork)
     // ponytail: one chroma for every fill, roughly desktop's oklch 0.03-0.04. Turn these down
     // together if a saturated cover is too much; per-role values only if one surface reads wrong.
     val chroma = if (isDark) 10.0 else 6.0
