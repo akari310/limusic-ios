@@ -5,13 +5,18 @@ import com.simohypers.limusic.common.ioDispatcher
 import com.simohypers.limusic.domain.repository.CacheRepository
 import com.simohypers.limusic.domain.repository.CommonRepository
 import com.simohypers.limusic.logger.Logger
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSHomeDirectory
+import platform.Foundation.NSLocale
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUserDomainMask
+import platform.Foundation.preferredLanguages
 
 private fun documentsDir(): String =
     (NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).firstOrNull() as? String)
@@ -83,5 +88,24 @@ actual fun getPackageName(): String = "com.simohypers.limusic"
 
 actual fun getFileDir(): String = documentsDir()
 
+/**
+ * Compose resources pick localized strings through NSLocale.preferredLanguages, which on iOS
+ * reads the app's AppleLanguages default. Write the chosen language there and bump [epoch] so the
+ * Compose root rebuilds against the new locale.
+ */
+internal object IosLanguageOverride {
+    private val _epoch = MutableStateFlow(0)
+    val epoch: StateFlow<Int> = _epoch
+
+    fun apply(code: String) {
+        val defaults = NSUserDefaults.standardUserDefaults
+        defaults.setObject(listOf(code), forKey = "AppleLanguages")
+        defaults.synchronize()
+        Logger.i("Language", "override $code, preferred=${NSLocale.preferredLanguages}")
+        _epoch.value = _epoch.value + 1
+    }
+}
+
 actual fun changeLanguageNative(code: String) {
+    IosLanguageOverride.apply(code)
 }

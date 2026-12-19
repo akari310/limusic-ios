@@ -7,7 +7,7 @@ struct LimusicApp: App {
     var body: some Scene {
         WindowGroup {
             ComposeRoot()
-                .ignoresSafeArea(.keyboard)
+                .ignoresSafeArea()
         }
     }
 }
