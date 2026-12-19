@@ -62,6 +62,7 @@ internal class StreamRepositoryImpl(
         isDownloading: Boolean,
         isVideo: Boolean,
         muxed: Boolean,
+        preferAac: Boolean,
     ): Flow<String?> =
         flow {
             val itag =
@@ -147,12 +148,26 @@ internal class StreamRepositoryImpl(
                     // The chosen itag, then its 256 kbps twin, then the best audio this response
                     // has. "High" is a Premium rendition: without Premium neither 256 kbps itag is
                     // there, and the old fallback below could land on a video-only stream.
+                    // iOS (preferAac) restricts the choice to audio/mp4: AVPlayer has no WebM/Opus
+                    // decoder, so an Opus rendition would resolve fine and then never play.
                     val audioFormat =
-                        listOfNotNull(itag, ITAG.highQualityTwinOf(itag))
-                            .firstNotNullOfOrNull { wanted -> formatList.find { it.itag == wanted } }
-                            ?: formatList
-                                .filter { it.isAudio && it.url.isNullOrEmpty().not() }
-                                .maxByOrNull { it.bitrate }
+                        if (preferAac) {
+                            val aac =
+                                formatList.filter { format ->
+                                    format.isAudio &&
+                                        format.url.isNullOrEmpty().not() &&
+                                        format.mimeType.contains("mp4", ignoreCase = true)
+                                }
+                            aac.find { it.itag == ITAG.AUDIO_AAC_HIGH }
+                                ?: aac.find { it.itag == ITAG.AUDIO_AAC_MEDIUM }
+                                ?: aac.maxByOrNull { it.bitrate }
+                        } else {
+                            listOfNotNull(itag, ITAG.highQualityTwinOf(itag))
+                                .firstNotNullOfOrNull { wanted -> formatList.find { it.itag == wanted } }
+                                ?: formatList
+                                    .filter { it.isAudio && it.url.isNullOrEmpty().not() }
+                                    .maxByOrNull { it.bitrate }
+                        }
                     var format =
                         if (isVideo) {
                             videoFormat

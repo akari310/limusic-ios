@@ -207,6 +207,9 @@ object ITAG {
      */
     const val AUDIO_AAC_HIGH: Int = 141
 
+    /** AAC 128 kbps, adaptive audio — the AAC rendition every response carries (iOS playback). */
+    const val AUDIO_AAC_MEDIUM: Int = 140
+
     /** H.264 360p, adaptive video — what the "360p" video-quality setting selects. */
     const val VIDEO_360P: Int = 134
 
@@ -220,7 +223,7 @@ object ITAG {
     const val MUXED_360P: Int = 18
 
     /** Every adaptive audio itag the app knows how to play. */
-    val AUDIO: Set<Int> = setOf(AUDIO_OPUS_LOW, AUDIO_OPUS_MEDIUM, AUDIO_OPUS_HIGH, AUDIO_AAC_HIGH)
+    val AUDIO: Set<Int> = setOf(AUDIO_OPUS_LOW, AUDIO_OPUS_MEDIUM, AUDIO_OPUS_HIGH, AUDIO_AAC_HIGH, AUDIO_AAC_MEDIUM)
 
     /** Every adaptive video itag the app knows how to play. */
     val VIDEO: Set<Int> = setOf(VIDEO_1080P, VIDEO_720P, VIDEO_360P)
