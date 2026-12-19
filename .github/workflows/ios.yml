@@ -51,6 +51,16 @@ jobs:
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           echo "APP=$APP"
           test -n "$APP"
+          RES=$(find ../composeApp/build -type d -name compose-resources | head -n 1)
+          echo "RES=$RES"
+          if [ -z "$RES" ]; then
+            echo "compose-resources not found; dirs:"
+            find ../composeApp/build -maxdepth 6 -type d | grep -iE 'resource|framework' | head -n 60
+            exit 1
+          fi
+          rm -rf "$APP/compose-resources"
+          cp -R "$RES" "$APP/compose-resources"
+          find "$APP/compose-resources" -maxdepth 5 | head -n 30
           rm -rf Payload Limusic.ipa
           mkdir Payload
           cp -R "$APP" Payload/
