@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlin.concurrent.AtomicReference
 
 /**
  * The phone's connection as Android reports it (the app starts the watch at launch; see
@@ -25,24 +26,46 @@ object Connectivity {
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
-    private var network: Long? = null
+    private data class Snapshot(val state: State, val network: Long?)
+
+    private val snapshot = AtomicReference(Snapshot(State(), null))
 
     /** The default network is now [network] (null: none), validated or not. */
     fun update(
         network: Long?,
         validated: Boolean,
-    ) = synchronized(this) {
-        val old = _state.value
-        val fresh = network != null && (network != this.network || (validated && !old.validated))
-        this.network = network
-        _state.value = State(network != null, network != null && validated, if (fresh) old.generation + 1 else old.generation)
+    ) {
+        while (true) {
+            val old = snapshot.value
+            val fresh = network != null && (network != old.network || (validated && !old.state.validated))
+            val next =
+                Snapshot(
+                    State(
+                        hasNetwork = network != null,
+                        validated = network != null && validated,
+                        generation = if (fresh) old.state.generation + 1 else old.state.generation,
+                    ),
+                    network,
+                )
+            if (snapshot.compareAndSet(old, next)) {
+                _state.value = next.state
+                return
+            }
+        }
     }
 
     /** [network] went away. Only the default one's loss matters; an old one dropping after a switch does not. */
-    fun lost(network: Long) =
-        synchronized(this) {
-            if (network == this.network) update(null, false)
+    fun lost(network: Long) {
+        while (true) {
+            val old = snapshot.value
+            if (old.network != network) return
+            val next = Snapshot(old.state.copy(hasNetwork = false, validated = false), null)
+            if (snapshot.compareAndSet(old, next)) {
+                _state.value = next.state
+                return
+            }
         }
+    }
 
     /**
      * Emits each time a working connection appears after the moment of collection: back online, or
