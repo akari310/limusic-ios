@@ -10,11 +10,11 @@ import kotlinx.datetime.Month
 
 object Config {
     const val YOUTUBE_MUSIC_MAIN_URL = "https://music.youtube.com/"
-    // Same URLs desktop Limusic opens (session.rs open_login): ServiceLogin shows Google's account
-    // chooser for the accounts the WebView already holds; AddSession, opened only after the WebView
-    // cookies are cleared, lands straight on the new-account form.
+    // Sign in opens Google's account chooser (AccountChooser lists the accounts the WebView session
+    // holds plus "Use another account"; with no session it falls through to the sign-in form).
+    // Add account clears the WebView cookies first and opens AddSession, i.e. the new-account form.
     const val LOG_IN_URL =
-        "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/"
+        "https://accounts.google.com/AccountChooser?service=youtube&continue=https://music.youtube.com/"
     const val ADD_ACCOUNT_URL =
         "https://accounts.google.com/AddSession?service=youtube&continue=https://music.youtube.com/"
 

@@ -60,10 +60,10 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
 /**
- * Google sign-in in a WebView, as desktop Limusic does it (session.rs `open_login`). Sign in opens
- * ServiceLogin without clearing anything, so Google shows its account chooser: any account the
- * WebView already holds or a fresh one. [addAccount] clears the WebView session first and opens
- * AddSession, which lands on the new-account form. Landing on music.youtube.com hands the jar to
+ * Google sign-in in a WebView. Sign in opens Google's account chooser without clearing anything,
+ * so any account the WebView session holds can be picked or a fresh one entered. [addAccount]
+ * clears the WebView session first and opens AddSession, which lands on the new-account form
+ * (desktop Limusic's session.rs `open_login`). Landing on music.youtube.com hands the jar to
  * [YouTubeAccounts]; a jar with several channels and no earlier pick turns this screen into the
  * channel picker, and leaving it then cancels the sign-in.
  */
