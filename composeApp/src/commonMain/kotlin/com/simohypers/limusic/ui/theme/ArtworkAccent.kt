@@ -34,8 +34,9 @@ private const val S_MAX = 0.85
  * The cover is scaled straight to 32x32 with the platform's [toReadableBitmap] before the votes
  * are counted, matching desktop's canvas `drawImage(img, 0, 0, 32, 32)`. Near-black covers sit on
  * the saturation cutoff, so the resampler's last byte decides whether the bucket mean reads green
- * or olive; iOS's tile-halving bilinear lands on Chrome's values. The caller also hands it the same
- * thumbnail URL desktop reads.
+ * or olive; iOS reproduces Chrome's GPU downscale (mip to the target's halving level, 2-tap
+ * bilinear, binary16-truncated final lerp) so it lands on Chrome's bytes. The caller also hands it
+ * the same thumbnail URL desktop reads.
  */
 fun pickArtworkColor(image: ImageBitmap): Color? {
     if (image.width <= 0 || image.height <= 0) return null

@@ -546,7 +546,7 @@ internal fun PagerFrostedCover(
     for (page in listOf(below, below + 1)) {
         key(page) {
             // A queue without covers (nothing to page through) still has the song playing.
-            val url = state.pageCover(page) ?: state.screenData.thumbnailURL.takeIf { page == state.currentOrderIndex }
+            val url = state.pageDisplayCover(page) ?: state.screenData.thumbnailURL.takeIf { page == state.currentOrderIndex }
             FrostLayer(url, Modifier.graphicsLayer { alpha = if (page == below) 1f else pager.slidPast(below) }, preBlurred = preBlurred)
         }
     }

@@ -24,8 +24,9 @@ expect fun Image.toImageBitmap(): ImageBitmap
  * The two actuals resample the way their platform lets them: Android goes through
  * Bitmap.createScaledBitmap because Coil hands back HARDWARE bitmaps, which keep their pixels on
  * the GPU (reading them, or drawing them into a software canvas, throws); iOS reproduces Chrome's
- * canvas downscale (halve with Skia's mipmap kernels, then bilinear), because desktop picks its
- * artwork accent from a 32x32 `drawImage` and the picker has to land on the same bytes.
+ * GPU canvas downscale (mip level, pixel-centre 2-tap bilinear, binary16-truncated final lerp),
+ * because desktop picks its artwork accent from a 32x32 `drawImage` and the picker has to land on
+ * the same bytes.
  */
 expect fun ImageBitmap.toReadableBitmap(
     width: Int,

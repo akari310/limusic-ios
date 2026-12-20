@@ -622,8 +622,10 @@ private fun String.toSourceId(): String? = removePrefix("VL").takeIf { !it.start
 private fun LinkQueueItem.toTrack(): Track =
     track.toTrack().copy(queued = queued, queuedEnd = queuedEnd, queuedFrom = queuedFrom, autoplay = autoplay, suggested = suggested)
 
-internal fun RoomTrack.toTrack(): Track =
-    Track(
+internal fun RoomTrack.toTrack(): Track {
+    val displayCover = coverUrl()
+    val originalCover = originalCoverUrl()
+    return Track(
         album = null,
         artists = artist.takeIf { it.isNotBlank() }?.let { listOf(Artist(id = null, name = it)) },
         duration = null,
@@ -631,14 +633,16 @@ internal fun RoomTrack.toTrack(): Track =
         isAvailable = true,
         isExplicit = false,
         likeStatus = null,
-        thumbnails = listOf(Thumbnail(height = 544, url = coverUrl(), width = 544)).takeIf { it[0].url.isNotBlank() },
+        thumbnails = listOf(Thumbnail(height = 544, url = displayCover, width = 544)).takeIf { it[0].url.isNotBlank() },
         title = title,
         videoId = id.ifBlank { LOCAL_FILE_ID + title },
         videoType = null,
         category = null,
         feedbackTokens = null,
         resultType = null,
+        pickerCoverUrl = originalCover.takeIf { it.isNotBlank() && it != displayCover },
     )
+}
 
 private fun Track.toRoomTrack(): RoomTrack =
     RoomTrack(
@@ -649,6 +653,18 @@ private fun Track.toRoomTrack(): RoomTrack =
         durationMs = (durationSeconds?.toLong() ?: 0L) * 1000L,
         thumbnail = thumbnails?.lastOrNull()?.url.orEmpty(),
     )
+
+/**
+ * The cover the desktop sent, untouched: what its own picker reads. Googleusercontent covers come
+ * sized in the URL, and a `w120-h120` rendition and the `w544-h544` one [coverUrl] builds are
+ * different images by a byte or two, enough to move a near-black cover across the picker's cutoff.
+ */
+private fun RoomTrack.originalCoverUrl(): String =
+    when {
+        thumbnail.isNotBlank() -> thumbnail
+        id.isNotBlank() -> "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+        else -> ""
+    }
 
 /**
  * A cover that loads: googleusercontent ones come sized in the URL and the player wants a big one;

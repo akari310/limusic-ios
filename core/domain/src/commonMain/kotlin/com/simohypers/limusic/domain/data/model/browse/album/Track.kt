@@ -56,6 +56,13 @@ data class Track(
     val addedBy: String? = null,
     val addedByAvatars: List<String> = emptyList(),
     val removableFromPlaylist: Boolean = false,
+    /**
+     * The cover URL desktop's picker reads for this row, when the row came over Device Link and the
+     * phone upscaled its thumbnail to 544 for display. Desktop picks its accent from the URL it
+     * sent; a `w120-h120` cover and its `w544-h544` copy are different renditions and can pick
+     * different colours, so the picker follows this URL while the artwork keeps the big one.
+     */
+    val pickerCoverUrl: String? = null,
 )
 
 /** [startMs] into one version of a recording is [twinStartMs] into the other, for [durationMs]. */

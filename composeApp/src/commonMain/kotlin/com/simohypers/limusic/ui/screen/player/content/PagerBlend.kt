@@ -34,13 +34,17 @@ internal fun PagerState.pageBelow(): Int = floor(currentPage + currentPageOffset
 internal fun PagerState.slidPast(below: Int): Float = (currentPage + currentPageOffsetFraction - below).coerceIn(0f, 1f)
 
 /**
- * The cover the artwork pager shows for [page], and the one the accent is read from: the track's
- * last thumbnail, which is what `SongEntity.thumbnails` and desktop's `playback.now.thumbnail`
- * carry. Taking the largest instead was reading an 800x450 that desktop never sees, and the extra
- * resampling put a near-black cover's bucket mean a byte off, under the picker's cutoff.
+ * The cover the artwork picker reads for [page]: desktop's own thumbnail URL when the row came
+ * over Device Link ([Track.pickerCoverUrl]), else the track's last thumbnail, which is what
+ * `SongEntity.thumbnails` and desktop's `playback.now.thumbnail` carry. Taking the largest instead
+ * was reading an 800x450 that desktop never sees, and the extra resampling put a near-black
+ * cover's bucket mean a byte off, under the picker's cutoff.
  */
 internal fun NowPlayingContentState.pageCover(page: Int): String? =
-    artworkQueue.getOrNull(page)?.thumbnails?.lastOrNull()?.url
+    artworkQueue.getOrNull(page)?.let { track -> track.pickerCoverUrl ?: track.thumbnails?.lastOrNull()?.url }
+
+/** The sharpest cover for [page], for drawing; [pageCover] is the URL the accent picker reads. */
+internal fun NowPlayingContentState.pageDisplayCover(page: Int): String? = artworkQueue.getOrNull(page)?.thumbnails?.maxByOrNull { it.width * it.height }?.url
 
 /**
  * The cover colour of the page the pager is on, blended into the next page's as the pager slides,
