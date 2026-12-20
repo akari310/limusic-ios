@@ -7,6 +7,9 @@ import coil3.BitmapImage
 import coil3.Image
 import coil3.toBitmap
 import kotlin.math.floor
+import kotlin.math.log2
+import kotlin.math.max
+import kotlin.math.sqrt
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorSpace
@@ -34,27 +37,53 @@ actual fun Image.toImageBitmap(): ImageBitmap =
     }
 
 // What Chrome's canvas does for desktop's `drawImage(img, 0, 0, 32, 32)`, which is how the
-// artwork picker reads a cover: halve with Skia's mipmap kernels while a half still covers the
-// destination, then bilinear-sample the rest. The halving is Skia's HQ downsampler, integer and
-// lossy on purpose: even sides are a 2x2 average, an odd axis adds a 1-2-1 tap and an extra shift,
-// all truncating. A straight area box filter rounds a near-black cover's bucket mean a byte away
-// from Chrome (#060605 olive where desktop picks #050605 green), which flips the whole accent.
+// artwork picker reads a cover, in two stages:
+//
+// 1. SoftwareImageDecodeCache picks the nearest mip-level decode size (ceil-halved on each axis),
+//    then scales the decoded cover to it with Skia's medium sampling: SkMipmap chooses a HQ mip
+//    level by geometric mean scale (levelNum = floor(-log2(scale) - 0.5 + 0.5)), and the raster
+//    pipeline samples that mip with exact-rational bilinear, rounding half up. The HQ mips are
+//    Skia's integer kernels: 2x2 box on even axes, 1-2-1 on odd ones, truncating.
+// 2. The cached decode is drawn to the 32x32 canvas with low filtering, which is Skia's legacy
+//    4-bit bilinear. Its source coordinates come from SkMatrix's float32 inverse scale stepped in
+//    16.16 fixed point, so the 1/16 weights are floor() of bits 12..15 of that fixed value (the
+//    float32 reciprocal matters: 32/60 inverts to 1.87499988, not 1.875, and shifts weights on
+//    exact 1/16 boundaries). Horizontal and vertical passes stay in 16-bit lanes and truncate once
+//    after the joint >> 8, as in S32_alpha_D32_filter_DX.
 actual fun ImageBitmap.toReadableBitmap(
     width: Int,
     height: Int,
 ): ImageBitmap {
     if (width <= 0 || height <= 0) return this
     if (this.width == width && this.height == height) return this
-    var srcWidth = this.width
-    var srcHeight = this.height
-    var src = IntArray(srcWidth * srcHeight)
+    val sw = this.width
+    val sh = this.height
+    val src = IntArray(sw * sh)
     readPixels(src)
-    while (srcWidth / 2 >= width && srcHeight / 2 >= height) {
-        src = halvePixels(src, srcWidth, srcHeight)
-        srcWidth /= 2
-        srcHeight /= 2
+
+    val level = mipLevelForSize(sw, sh, width, height)
+    val pixels: ByteArray
+    if (level == 0) {
+        pixels = legacyDraw(src, sw, sh, width, height)
+    } else {
+        val dw = axisMipSize(sw, level)
+        val dh = axisMipSize(sh, level)
+        val scale = sqrt((dw.toDouble() / sw) * (dh.toDouble() / sh))
+        val mipNum = floor(max(-log2(scale) - 0.5, 0.0) + 0.5).toInt()
+        // SkMipmapAccessor picks getLevel(mipNum - 1), i.e. mipNum HQ halvings.
+        var base = src
+        var bw = sw
+        var bh = sh
+        var halvings = mipNum
+        while (halvings > 0 && bw >= 2 && bh >= 2) {
+            base = halvePixels(base, bw, bh)
+            bw /= 2
+            bh /= 2
+            halvings--
+        }
+        val decoded = sampleHighPrecision(base, bw, bh, dw, dh)
+        pixels = legacyDraw(decoded, dw, dh, width, height)
     }
-    val pixels = bilinearPixels(src, srcWidth, srcHeight, width, height)
     val out = Bitmap()
     out.installPixels(
         ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE, ColorSpace.sRGB),
@@ -63,6 +92,27 @@ actual fun ImageBitmap.toReadableBitmap(
     )
     return out.asComposeImageBitmap()
 }
+
+/** cc::MipMapUtil::GetLevelForSize: smallest level whose next mip is smaller than the target. */
+private fun mipLevelForSize(
+    w: Int,
+    h: Int,
+    tw: Int,
+    th: Int,
+): Int {
+    var level = 0
+    while (true) {
+        if (axisMipSize(w, level + 1) < tw || axisMipSize(h, level + 1) < th) return level
+        if (axisMipSize(w, level) == 1 && axisMipSize(h, level) == 1) return level
+        level++
+    }
+}
+
+/** cc::ScaleAxisToMipLevel: ceil(axis / 2^level), at least 1. */
+private fun axisMipSize(
+    base: Int,
+    level: Int,
+): Int = if (level == 0) base else max(1, (base + (1 shl level) - 1) shr level)
 
 /** One Skia mipmap level down: Skia's HQDownSampler 8888 kernels (2x2 box, 1-2-1 on an odd axis), truncating. */
 private fun halvePixels(
@@ -160,59 +210,142 @@ private fun pack(
     b: Int,
 ): Int = (0xFF shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (b and 0xFF)
 
-/** Bilinear sample of [src] at pixel centres into a BGRA_8888 [dw]x[dh] buffer, bytes rounded. */
-private fun bilinearPixels(
+private class HighTap(
+    val i0: Int,
+    val i1: Int,
+    val w0: Long,
+    val w1: Long,
+)
+
+/** Pixel-centre taps for the raster pipeline's high precision bilinear, exact rational weights. */
+private fun highTaps(
+    n: Int,
+    d: Int,
+): Array<HighTap> {
+    val den = 2 * d
+    return Array(d) { o ->
+        val num = (2 * o + 1) * n - d
+        when {
+            num <= 0 -> HighTap(0, 0, den.toLong(), 0)
+            num >= (n - 1) * den -> HighTap(n - 1, n - 1, den.toLong(), 0)
+            else -> {
+                val i0 = num / den
+                val rem = num - i0 * den
+                HighTap(i0, minOf(i0 + 1, n - 1), (den - rem).toLong(), rem.toLong())
+            }
+        }
+    }
+}
+
+/** SkImageShader bilinear sample (both axes jointly, round half up per channel) into ARGB pixels. */
+private fun sampleHighPrecision(
+    src: IntArray,
+    sw: Int,
+    sh: Int,
+    dw: Int,
+    dh: Int,
+): IntArray {
+    if (sw == dw && sh == dh) return src.copyOf()
+    val xt = highTaps(sw, dw)
+    val yt = highTaps(sh, dh)
+    val den = 4L * dw * dh
+    val out = IntArray(dw * dh)
+    for (y in 0 until dh) {
+        val ty = yt[y]
+        val r0 = ty.i0 * sw
+        val r1 = ty.i1 * sw
+        for (x in 0 until dw) {
+            val tx = xt[x]
+            var rgb = 0
+            for (shift in CHANNEL_SHIFTS) {
+                val a = (src[r0 + tx.i0] ushr shift) and 0xFF
+                val b = (src[r0 + tx.i1] ushr shift) and 0xFF
+                val c = (src[r1 + tx.i0] ushr shift) and 0xFF
+                val d = (src[r1 + tx.i1] ushr shift) and 0xFF
+                val top = a.toLong() * tx.w0 + b.toLong() * tx.w1
+                val bottom = c.toLong() * tx.w0 + d.toLong() * tx.w1
+                val num = top * ty.w0 + bottom * ty.w1
+                val v = ((2L * num + den) / (2L * den)).toInt().coerceIn(0, 255)
+                rgb = rgb or (v shl shift)
+            }
+            out[y * dw + x] = (0xFF shl 24) or rgb
+        }
+    }
+    return out
+}
+
+private val CHANNEL_SHIFTS = intArrayOf(16, 8, 0)
+
+private class LegacyTap(
+    val x0: Int,
+    val x1: Int,
+    val w: Int,
+)
+
+/** Skia legacy 4-bit taps: float32 inverse scale stepped in 16.16 fixed point, weight = bits 12..15. */
+private fun legacyTaps(
+    n: Int,
+    d: Int,
+): Array<LegacyTap> {
+    val inv = 1.0f / (d.toFloat() / n.toFloat())
+    val maxIndex = n - 1
+    val half = 1L shl 31
+    return Array(d) { o ->
+        val pt = (o + 0.5f) * inv
+        val fx = (pt * 4294967296.0f).toLong() - half
+        val f = (fx shr 16).toInt()
+        val hiRaw = f shr 16
+        LegacyTap(hiRaw.coerceIn(0, maxIndex), (hiRaw + 1).coerceIn(0, maxIndex), (f shr 12) and 0xF)
+    }
+}
+
+/** Low-filter draw: Skia legacy bilinear, joint 16-bit x/y lerp truncated once by >> 8; BGRA bytes. */
+private fun legacyDraw(
     src: IntArray,
     sw: Int,
     sh: Int,
     dw: Int,
     dh: Int,
 ): ByteArray {
-    val x0s = IntArray(dw)
-    val x1s = IntArray(dw)
-    val fxs = DoubleArray(dw)
-    for (x in 0 until dw) {
-        val at = (x + 0.5) * sw / dw - 0.5
-        val i = floor(at).toInt()
-        x0s[x] = i.coerceIn(0, sw - 1)
-        x1s[x] = (i + 1).coerceIn(0, sw - 1)
-        fxs[x] = at - i
-    }
+    val xt = legacyTaps(sw, dw)
+    val yt = legacyTaps(sh, dh)
     val out = ByteArray(dw * dh * 4)
     var o = 0
     for (y in 0 until dh) {
-        val at = (y + 0.5) * sh / dh - 0.5
-        val iy = floor(at).toInt()
-        val fy = at - iy
-        val row0 = iy.coerceIn(0, sh - 1) * sw
-        val row1 = (iy + 1).coerceIn(0, sh - 1) * sw
+        val ty = yt[y]
+        val r0 = ty.x0 * sw
+        val r1 = ty.x1 * sw
+        val wy = ty.w
         for (x in 0 until dw) {
-            val fx = fxs[x]
-            val p00 = src[row0 + x0s[x]]
-            val p01 = src[row0 + x1s[x]]
-            val p10 = src[row1 + x0s[x]]
-            val p11 = src[row1 + x1s[x]]
-            val r = bil((p00 ushr 16) and 0xFF, (p01 ushr 16) and 0xFF, (p10 ushr 16) and 0xFF, (p11 ushr 16) and 0xFF, fx, fy)
-            val g = bil((p00 ushr 8) and 0xFF, (p01 ushr 8) and 0xFF, (p10 ushr 8) and 0xFF, (p11 ushr 8) and 0xFF, fx, fy)
-            val b = bil(p00 and 0xFF, p01 and 0xFF, p10 and 0xFF, p11 and 0xFF, fx, fy)
-            out[o++] = b.toByte()
-            out[o++] = g.toByte()
-            out[o++] = r.toByte()
+            val tx = xt[x]
+            val wx = tx.w
+            val p00 = src[r0 + tx.x0]
+            val p01 = src[r0 + tx.x1]
+            val p10 = src[r1 + tx.x0]
+            val p11 = src[r1 + tx.x1]
+            out[o++] = legacyChannel(p00, p01, p10, p11, wx, wy, 0).toByte()
+            out[o++] = legacyChannel(p00, p01, p10, p11, wx, wy, 8).toByte()
+            out[o++] = legacyChannel(p00, p01, p10, p11, wx, wy, 16).toByte()
             out[o++] = 0xFF.toByte()
         }
     }
     return out
 }
 
-private fun bil(
-    c00: Int,
-    c01: Int,
-    c10: Int,
-    c11: Int,
-    fx: Double,
-    fy: Double,
+private fun legacyChannel(
+    p00: Int,
+    p01: Int,
+    p10: Int,
+    p11: Int,
+    wx: Int,
+    wy: Int,
+    shift: Int,
 ): Int {
-    val top = c00 + (c01 - c00) * fx
-    val bottom = c10 + (c11 - c10) * fx
-    return floor(top + (bottom - top) * fy + 0.5).toInt().coerceIn(0, 255)
+    val c00 = (p00 ushr shift) and 0xFF
+    val c01 = (p01 ushr shift) and 0xFF
+    val c10 = (p10 ushr shift) and 0xFF
+    val c11 = (p11 ushr shift) and 0xFF
+    val h0 = c00 * (16 - wx) + c01 * wx
+    val h1 = c10 * (16 - wx) + c11 * wx
+    return (h0 * (16 - wy) + h1 * wy) shr 8
 }
