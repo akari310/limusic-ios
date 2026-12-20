@@ -3,7 +3,9 @@
 package com.simohypers.limusic.data.mediaservice
 
 import com.simohypers.limusic.common.MERGING_DATA_TYPE
+import com.simohypers.limusic.data.listentogether.deviceName
 import com.simohypers.limusic.domain.data.player.AudioOutput
+import com.simohypers.limusic.domain.data.player.AudioOutputKind
 import com.simohypers.limusic.domain.data.player.GenericMediaItem
 import com.simohypers.limusic.domain.data.player.GenericPlaybackParameters
 import com.simohypers.limusic.domain.data.player.PlayerConstants
@@ -24,6 +26,19 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
+import platform.AVFAudio.AVAudioSessionPortAirPlay
+import platform.AVFAudio.AVAudioSessionPortBluetoothA2DP
+import platform.AVFAudio.AVAudioSessionPortBluetoothHFP
+import platform.AVFAudio.AVAudioSessionPortBluetoothLE
+import platform.AVFAudio.AVAudioSessionPortBuiltInSpeaker
+import platform.AVFAudio.AVAudioSessionPortCarAudio
+import platform.AVFAudio.AVAudioSessionPortDescription
+import platform.AVFAudio.AVAudioSessionPortHDMI
+import platform.AVFAudio.AVAudioSessionPortHeadphones
+import platform.AVFAudio.AVAudioSessionPortHeadsetMic
+import platform.AVFAudio.AVAudioSessionPortLineOut
+import platform.AVFAudio.AVAudioSessionPortUSBAudio
+import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.AVFAudio.setActive
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
@@ -76,6 +91,12 @@ internal class IosMediaPlayer(
     private var pendingSeekMs = 0L
     private var endObserver: NSObjectProtocol? = null
     private var failObserver: NSObjectProtocol? = null
+    private var routeObserver: NSObjectProtocol? = null
+
+    init {
+        observeRouteChanges()
+        refreshAudioOutputs()
+    }
 
     override var playWhenReady: Boolean = false
 
@@ -293,6 +314,78 @@ internal class IosMediaPlayer(
                     "timeControlStatus=${avPlayer.timeControlStatus} itemStatus=${avPlayer.currentItem?.status}",
             )
         }
+    }
+
+    private fun observeRouteChanges() {
+        if (routeObserver != null) return
+        routeObserver =
+            NSNotificationCenter.defaultCenter.addObserverForName(
+                name = AVAudioSessionRouteChangeNotification,
+                `object` = null,
+                queue = NSOperationQueue.mainQueue,
+            ) { _ -> refreshAudioOutputs() }
+    }
+
+    /**
+     * iOS only tells an app where the sound is going right now (`currentRoute`), not the full set of
+     * devices the system could pick, so the sheet lists the live route: the built-in speaker named
+     * after the phone itself — the same name Device Link advertises — plus whatever headset, DAC,
+     * Bluetooth or AirPlay port the system has switched to.
+     */
+    override fun refreshAudioOutputs() {
+        val next =
+            try {
+                val ports =
+                    AVAudioSession.sharedInstance().currentRoute.outputs
+                        .filterIsInstance<AVAudioSessionPortDescription>()
+                val self = deviceName()
+                ports
+                    .mapNotNull { port ->
+                        val kind = outputKind(port.portType) ?: return@mapNotNull null
+                        val name = if (kind == AudioOutputKind.DEVICE_SPEAKER) self else port.portName.takeIf { it.isNotBlank() && it != self }.orEmpty()
+                        AudioOutput(
+                            id = "ios:${port.portType}:${port.portName}",
+                            name = name,
+                            kind = kind,
+                            isActive = true,
+                        )
+                    }.distinctBy { it.id }
+                    .sortedBy { if (it.kind == AudioOutputKind.DEVICE_SPEAKER) 0 else 1 }
+            } catch (t: Throwable) {
+                Logger.w("IosMediaPlayer", "audio outputs: ${t.message}")
+                emptyList()
+            }
+        if (next != outputs.value) {
+            outputs.value = next
+            Logger.i(
+                "IosMediaPlayer",
+                "audio outputs: " + next.joinToString { "${it.name.ifEmpty { it.kind.name }}(${it.kind})" }.ifEmpty { "none" },
+            )
+        }
+    }
+
+    // Mirrors Android's mapping: call-only ports (receiver, telephony) are left out.
+    private fun outputKind(portType: String): AudioOutputKind? =
+        when (portType) {
+            AVAudioSessionPortBuiltInSpeaker -> AudioOutputKind.DEVICE_SPEAKER
+            AVAudioSessionPortHeadphones, AVAudioSessionPortHeadsetMic, AVAudioSessionPortLineOut -> AudioOutputKind.WIRED
+            AVAudioSessionPortBluetoothA2DP, AVAudioSessionPortBluetoothHFP, AVAudioSessionPortBluetoothLE -> AudioOutputKind.BLUETOOTH
+            AVAudioSessionPortUSBAudio -> AudioOutputKind.USB
+            AVAudioSessionPortHDMI -> AudioOutputKind.HDMI
+            AVAudioSessionPortAirPlay, AVAudioSessionPortCarAudio -> AudioOutputKind.OTHER
+            else -> null
+        }
+
+    /**
+     * iOS hands wired, Bluetooth, USB and AirPlay routing to the system; the one route the app owns
+     * is its own session, so picking the built-in speaker just makes sure the playback session is
+     * active (and taking over from Device Link/Cast is done by the sheet before this call).
+     */
+    override fun selectAudioOutput(id: String?) {
+        refreshAudioOutputs()
+        val picked = id?.let { wanted -> outputs.value.firstOrNull { it.id == wanted } }
+        Logger.i("IosMediaPlayer", "select audio output: ${picked?.let { "${it.name.ifEmpty { it.kind.name }} (${it.kind})" } ?: (id ?: "system")}")
+        if (picked?.kind == AudioOutputKind.DEVICE_SPEAKER) configureAudioSession()
     }
 
     private fun configureAudioSession() {
@@ -566,6 +659,8 @@ internal class IosMediaPlayer(
         generation++
         loadJob?.cancel()
         loadJob = null
+        routeObserver?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        routeObserver = null
         detachObservers()
         avPlayer.pause()
         avPlayer.replaceCurrentItemWithPlayerItem(null)
