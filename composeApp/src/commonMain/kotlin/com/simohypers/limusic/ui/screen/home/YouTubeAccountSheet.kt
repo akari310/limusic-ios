@@ -165,8 +165,8 @@ fun YouTubeAccountSheet(
                                     color = c.subtitle,
                                 )
                                 Spacer(Modifier.height(6.dp))
-                                // The WebView's own Google session is the fast way back into whichever
-                                // account it last held; Add account is the way to a different one.
+                                // Google's account chooser: pick an account the WebView session holds or
+                                // sign in with another; Add account clears the session for a fresh form.
                                 Button(
                                     onClick = {
                                         onDismiss()

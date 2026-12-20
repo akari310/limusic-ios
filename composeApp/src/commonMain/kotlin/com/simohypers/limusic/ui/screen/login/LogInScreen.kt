@@ -60,11 +60,12 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
 /**
- * Google sign-in in a WebView, as desktop Limusic does it (session.rs `open_login`). The WebView
- * keeps its own Google session, so signing back in after Sign out goes straight through; only
- * [addAccount] clears it first, so the sign-in lands on the account entered. Landing on
- * music.youtube.com hands the jar to [YouTubeAccounts]; a jar with several channels and no earlier
- * pick turns this screen into the channel picker, and leaving it then cancels the sign-in.
+ * Google sign-in in a WebView, as desktop Limusic does it (session.rs `open_login`). Sign in opens
+ * ServiceLogin without clearing anything, so Google shows its account chooser: any account the
+ * WebView already holds or a fresh one. [addAccount] clears the WebView session first and opens
+ * AddSession, which lands on the new-account form. Landing on music.youtube.com hands the jar to
+ * [YouTubeAccounts]; a jar with several channels and no earlier pick turns this screen into the
+ * channel picker, and leaving it then cancels the sign-in.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +100,10 @@ fun LoginScreen(
         Column {
             Spacer(Modifier.size(innerPadding.calculateTopPadding() + 64.dp))
             if (ready) {
-                PlatformWebView(state, Config.LOG_IN_URL) { url ->
+                PlatformWebView(
+                    state,
+                    if (addAccount) Config.ADD_ACCOUNT_URL else Config.LOG_IN_URL,
+                ) { url ->
                     if (handling || !url.startsWith(Config.YOUTUBE_MUSIC_MAIN_URL)) return@PlatformWebView
                     handling = true
                     coroutineScope.launch {
