@@ -40,9 +40,6 @@ import platform.AVFAudio.AVAudioSessionPortLineOut
 import platform.AVFAudio.AVAudioSessionPortUSBAudio
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.AVFAudio.currentRoute
-import platform.AVFAudio.outputs
-import platform.AVFAudio.portName
-import platform.AVFAudio.portType
 import platform.AVFAudio.setActive
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
@@ -369,7 +366,7 @@ internal class IosMediaPlayer(
     }
 
     // Mirrors Android's mapping: call-only ports (receiver, telephony) are left out.
-    private fun outputKind(portType: String): AudioOutputKind? =
+    private fun outputKind(portType: String?): AudioOutputKind? =
         when (portType) {
             AVAudioSessionPortBuiltInSpeaker -> AudioOutputKind.DEVICE_SPEAKER
             AVAudioSessionPortHeadphones, AVAudioSessionPortHeadsetMic, AVAudioSessionPortLineOut -> AudioOutputKind.WIRED
