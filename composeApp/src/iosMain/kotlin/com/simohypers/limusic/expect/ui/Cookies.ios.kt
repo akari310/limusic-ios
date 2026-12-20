@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
+import com.simohypers.limusic.common.Config
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSDate
 import platform.Foundation.dateWithTimeIntervalSince1970
@@ -19,6 +20,8 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.darwin.NSObject
 import platform.WebKit.WKNavigation
+import platform.WebKit.WKNavigationAction
+import platform.WebKit.WKNavigationActionPolicy
 import platform.WebKit.WKNavigationDelegateProtocol
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
@@ -72,6 +75,27 @@ actual fun PlatformWebView(
     val currentState = rememberUpdatedState(state)
     val delegate = remember {
         object : NSObject(), WKNavigationDelegateProtocol {
+            // Reaching music.youtube.com is the finish line: SetSID has already set the YouTube
+            // cookies on its redirect here. Cancel the load so the player page never renders and
+            // report the URL at once; the login screen retries getCookie while the snapshot fills.
+            override fun webView(
+                webView: WKWebView,
+                decidePolicyForNavigationAction: WKNavigationAction,
+                decisionHandler: (WKNavigationActionPolicy) -> Unit,
+            ) {
+                val url = decidePolicyForNavigationAction.request.URL?.absoluteString ?: ""
+                if (url.startsWith(Config.YOUTUBE_MUSIC_MAIN_URL)) {
+                    decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyCancel)
+                    webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies ->
+                        IosWebViewCookieManager.update(cookies)
+                    }
+                    currentState.value.value = WebViewState.Finished
+                    currentOnPageFinished.value(url)
+                    return
+                }
+                decisionHandler(WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
+            }
+
             override fun webView(
                 webView: WKWebView,
                 didFinishNavigation: WKNavigation?,
