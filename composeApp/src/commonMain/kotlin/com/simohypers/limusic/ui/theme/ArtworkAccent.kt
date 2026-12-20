@@ -31,10 +31,11 @@ private const val S_MAX = 0.85
  * The winning colour of [image], or null for a cover with no colour worth taking (a greyscale cover
  * would otherwise have a hue invented for it out of JPEG noise).
  *
- * The cover is scaled straight to 32x32 with an area-average box filter before the votes are
- * counted. That is what desktop's canvas `drawImage(img, 0, 0, 32, 32)` does; near-black covers
- * sit on the saturation cutoff, so point-bilinear sampling rounds the bucket mean a byte
- * differently and flips the pick. The caller also hands it the same thumbnail URL desktop reads.
+ * The cover is scaled straight to 32x32 with the platform's [toReadableBitmap] before the votes
+ * are counted, matching desktop's canvas `drawImage(img, 0, 0, 32, 32)`. Near-black covers sit on
+ * the saturation cutoff, so the resampler's last byte decides whether the bucket mean reads green
+ * or olive; iOS's tile-halving bilinear lands on Chrome's values. The caller also hands it the same
+ * thumbnail URL desktop reads.
  */
 fun pickArtworkColor(image: ImageBitmap): Color? {
     if (image.width <= 0 || image.height <= 0) return null

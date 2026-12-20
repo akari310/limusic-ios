@@ -18,13 +18,14 @@ expect fun ImageBitmap.toPngByteArray(): ByteArray?
 expect fun Image.toImageBitmap(): ImageBitmap
 
 /**
- * Box-filter resample of this bitmap to [width]x[height]: each destination pixel is the mean of
- * the source pixels its area covers, per channel, truncated to whole bytes.
+ * Software-readable [width]x[height] copy of this bitmap, for pixel work: the artwork picker reads
+ * the cover at 32x32 and the immersive backdrop reads it at its mesh size.
  *
- * Needed on Android because Coil hands back HARDWARE bitmaps, which keep their pixels on the GPU:
- * reading them, or drawing them into a software canvas, throws. The iOS actual also uses it for the
- * artwork picker, where desktop reads the cover through Chrome's canvas, which averages the source
- * under each destination pixel rather than point-sampling it.
+ * The two actuals resample the way their platform lets them: Android goes through
+ * Bitmap.createScaledBitmap because Coil hands back HARDWARE bitmaps, which keep their pixels on
+ * the GPU (reading them, or drawing them into a software canvas, throws); iOS reproduces Chrome's
+ * canvas downscale (halve with Skia's mipmap kernels, then bilinear), because desktop picks its
+ * artwork accent from a 32x32 `drawImage` and the picker has to land on the same bytes.
  */
 expect fun ImageBitmap.toReadableBitmap(
     width: Int,
