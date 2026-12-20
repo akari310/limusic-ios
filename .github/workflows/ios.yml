@@ -3,6 +3,7 @@ name: ios
 on:
   push:
     branches: [ ios-kmp ]
+    tags: [ 'ios-v*' ]
   workflow_dispatch:
 
 jobs:
@@ -117,3 +118,46 @@ jobs:
           path: |
             **/build/reports/**
           if-no-files-found: ignore
+
+  # Push a tag `ios-v<version>` (matching version-name in gradle/libs.versions.toml): the build job
+  # runs on the tag and this job publishes a GitHub Release with the IPA attached. Versions with a
+  # '-' (release candidates) are published as prereleases.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/ios-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches app version
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^version-name *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)"
+          if [ "$VERSION" != "${GITHUB_REF_NAME#ios-v}" ]; then
+            echo "::error::version-name is $VERSION but the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: LimusicIOS-ipa
+          path: dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"
+          VERSION="${TAG#ios-v}"
+          ASSET="limusic-${VERSION}-ios.ipa"
+          cp dist/Limusic.ipa "$ASSET"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            ARGS=(--title "Limusic iOS ${VERSION}" --generate-notes --verify-tag)
+            if [[ "$VERSION" == *-* ]]; then ARGS+=(--prerelease); fi
+            gh release create "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" "${ARGS[@]}"
+          fi
