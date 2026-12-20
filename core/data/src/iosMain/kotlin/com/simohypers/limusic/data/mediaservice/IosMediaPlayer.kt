@@ -39,6 +39,10 @@ import platform.AVFAudio.AVAudioSessionPortHeadsetMic
 import platform.AVFAudio.AVAudioSessionPortLineOut
 import platform.AVFAudio.AVAudioSessionPortUSBAudio
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
+import platform.AVFAudio.currentRoute
+import platform.AVFAudio.outputs
+import platform.AVFAudio.portName
+import platform.AVFAudio.portType
 import platform.AVFAudio.setActive
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
