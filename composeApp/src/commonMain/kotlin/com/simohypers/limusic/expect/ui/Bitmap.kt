@@ -18,10 +18,13 @@ expect fun ImageBitmap.toPngByteArray(): ByteArray?
 expect fun Image.toImageBitmap(): ImageBitmap
 
 /**
- * A [width]x[height] copy of this bitmap whose pixels can be read with [ImageBitmap.readPixels].
+ * Box-filter resample of this bitmap to [width]x[height]: each destination pixel is the mean of
+ * the source pixels its area covers, per channel, truncated to whole bytes.
  *
  * Needed on Android because Coil hands back HARDWARE bitmaps, which keep their pixels on the GPU:
- * reading them, or drawing them into a software canvas, throws.
+ * reading them, or drawing them into a software canvas, throws. The iOS actual also uses it for the
+ * artwork picker, where desktop reads the cover through Chrome's canvas, which averages the source
+ * under each destination pixel rather than point-sampling it.
  */
 expect fun ImageBitmap.toReadableBitmap(
     width: Int,

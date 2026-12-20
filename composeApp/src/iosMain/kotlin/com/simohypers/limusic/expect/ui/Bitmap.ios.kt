@@ -6,13 +6,16 @@ import androidx.compose.ui.graphics.asSkiaBitmap
 import coil3.BitmapImage
 import coil3.Image
 import coil3.toBitmap
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.ImageInfo
-import kotlin.math.floor
 import org.jetbrains.skia.Image as SkiaImage
 
 actual fun ImageBitmap.toByteArray(): ByteArray? = encode(EncodedImageFormat.JPEG, 100)
@@ -33,9 +36,12 @@ actual fun Image.toImageBitmap(): ImageBitmap =
         else -> toBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1)).asComposeImageBitmap()
     }
 
-// Bilinear at destination pixel centres, truncated per channel the way Chrome's canvas downscale
-// is. Skia's own scaled draw rounds each tap up on ARM, and on a near-black cover that bias is
-// enough to move the picker's dark-bucket mean from #060605 to #060706, under its 0.15 cutoff.
+// Area-weighted box filter: each destination pixel is the mean of the source pixels under it.
+// Desktop reads the cover through Chrome's canvas drawImage, which averages the source under each
+// destination pixel. Point bilinear sampling (Skia's scaled draw or a hand-rolled bilinear) can be
+// a byte per channel away, and on a near-black cover that decides whether the picker's dark bucket
+// lands at #060605 (picked) or #060706 (under its 0.15 saturation cutoff). The filter is separable:
+// the vertical pass averages whole rows into a float row, then the horizontal pass combines them.
 actual fun ImageBitmap.toReadableBitmap(
     width: Int,
     height: Int,
@@ -47,46 +53,41 @@ actual fun ImageBitmap.toReadableBitmap(
     val src = IntArray(srcWidth * srcHeight)
     readPixels(src)
 
-    val x0 = IntArray(width)
-    val x1 = IntArray(width)
-    val xFraction = DoubleArray(width)
-    val stepX = srcWidth.toDouble() / width
-    for (x in 0 until width) {
-        val at = (x + 0.5) * stepX - 0.5
-        val base = floor(at).toInt()
-        x0[x] = base.coerceIn(0, srcWidth - 1)
-        x1[x] = (base + 1).coerceIn(0, srcWidth - 1)
-        xFraction[x] = at - base
-    }
-    val y0 = IntArray(height)
-    val y1 = IntArray(height)
-    val yFraction = DoubleArray(height)
-    val stepY = srcHeight.toDouble() / height
-    for (y in 0 until height) {
-        val at = (y + 0.5) * stepY - 0.5
-        val base = floor(at).toInt()
-        y0[y] = base.coerceIn(0, srcHeight - 1)
-        y1[y] = (base + 1).coerceIn(0, srcHeight - 1)
-        yFraction[y] = at - base
-    }
-
+    val xSpans = spanTable(srcWidth, width)
+    val ySpans = spanTable(srcHeight, height)
+    val row = DoubleArray(srcWidth * 3)
     val pixels = ByteArray(width * height * 4)
     var offset = 0
     for (y in 0 until height) {
-        val row0 = y0[y] * srcWidth
-        val row1 = y1[y] * srcWidth
-        val fy = yFraction[y]
-        val gy = 1.0 - fy
+        row.fill(0.0)
+        val spanY = ySpans[y]
+        for (k in spanY.weights.indices) {
+            val weight = spanY.weights[k]
+            if (weight == 0.0) continue
+            var at = (spanY.start + k) * srcWidth
+            for (x in 0 until srcWidth) {
+                val p = src[at++]
+                row[x * 3] += ((p ushr 16) and 0xFF) * weight
+                row[x * 3 + 1] += ((p ushr 8) and 0xFF) * weight
+                row[x * 3 + 2] += (p and 0xFF) * weight
+            }
+        }
         for (x in 0 until width) {
-            val fx = xFraction[x]
-            val gx = 1.0 - fx
-            val p00 = src[row0 + x0[x]]
-            val p10 = src[row0 + x1[x]]
-            val p01 = src[row1 + x0[x]]
-            val p11 = src[row1 + x1[x]]
-            pixels[offset++] = interpolate(p00, p10, p01, p11, 0, gx, fx, gy, fy).toByte()
-            pixels[offset++] = interpolate(p00, p10, p01, p11, 8, gx, fx, gy, fy).toByte()
-            pixels[offset++] = interpolate(p00, p10, p01, p11, 16, gx, fx, gy, fy).toByte()
+            val spanX = xSpans[x]
+            var r = 0.0
+            var g = 0.0
+            var b = 0.0
+            for (k in spanX.weights.indices) {
+                val weight = spanX.weights[k]
+                if (weight == 0.0) continue
+                val base = (spanX.start + k) * 3
+                r += row[base] * weight
+                g += row[base + 1] * weight
+                b += row[base + 2] * weight
+            }
+            pixels[offset++] = b.toInt().coerceIn(0, 255).toByte()
+            pixels[offset++] = g.toInt().coerceIn(0, 255).toByte()
+            pixels[offset++] = r.toInt().coerceIn(0, 255).toByte()
             pixels[offset++] = 0xFF.toByte()
         }
     }
@@ -99,18 +100,27 @@ actual fun ImageBitmap.toReadableBitmap(
     return out.asComposeImageBitmap()
 }
 
-private fun interpolate(
-    p00: Int,
-    p10: Int,
-    p01: Int,
-    p11: Int,
-    shift: Int,
-    gx: Double,
-    fx: Double,
-    gy: Double,
-    fy: Double,
-): Int {
-    val top = ((p00 ushr shift) and 0xFF) * gx + ((p10 ushr shift) and 0xFF) * fx
-    val bottom = ((p01 ushr shift) and 0xFF) * gx + ((p11 ushr shift) and 0xFF) * fx
-    return floor(top * gy + bottom * fy).toInt().coerceIn(0, 255)
-}
+/** The source pixels [dst] index [i] of [dst] covers, and the share of each in its mean. */
+private class Span(
+    val start: Int,
+    val weights: DoubleArray,
+)
+
+private fun spanTable(
+    src: Int,
+    dst: Int,
+): Array<Span> =
+    Array(dst) { i ->
+        val step = src.toDouble() / dst
+        val from = i * step
+        val to = (i + 1) * step
+        val start = floor(from).toInt().coerceIn(0, src - 1)
+        val end = (ceil(to).toInt() - 1).coerceIn(start, src - 1)
+        val weights =
+            DoubleArray(end - start + 1) { k ->
+                val at = start + k
+                val overlap = min(to, (at + 1).toDouble()) - max(from, at.toDouble())
+                if (overlap > 0.0) overlap / step else 0.0
+            }
+        Span(start, weights)
+    }

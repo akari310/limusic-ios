@@ -33,9 +33,14 @@ internal fun PagerState.pageBelow(): Int = floor(currentPage + currentPageOffset
 /** How far the pager has slid from [below] on to the page after it, 0 when it is on [below]. */
 internal fun PagerState.slidPast(below: Int): Float = (currentPage + currentPageOffsetFraction - below).coerceIn(0f, 1f)
 
-/** The cover the artwork pager shows for [page]. */
+/**
+ * The cover the artwork pager shows for [page], and the one the accent is read from: the track's
+ * last thumbnail, which is what `SongEntity.thumbnails` and desktop's `playback.now.thumbnail`
+ * carry. Taking the largest instead was reading an 800x450 that desktop never sees, and the extra
+ * resampling put a near-black cover's bucket mean a byte off, under the picker's cutoff.
+ */
 internal fun NowPlayingContentState.pageCover(page: Int): String? =
-    artworkQueue.getOrNull(page)?.thumbnails?.maxByOrNull { it.width * it.height }?.url
+    artworkQueue.getOrNull(page)?.thumbnails?.lastOrNull()?.url
 
 /**
  * The cover colour of the page the pager is on, blended into the next page's as the pager slides,
