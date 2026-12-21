@@ -32,11 +32,8 @@ private const val S_MAX = 0.85
  * would otherwise have a hue invented for it out of JPEG noise).
  *
  * The cover is scaled straight to 32x32 with the platform's [toReadableBitmap] before the votes
- * are counted, matching desktop's canvas `drawImage(img, 0, 0, 32, 32)`. Near-black covers sit on
- * the saturation cutoff, so the resampler's last byte decides whether the bucket mean reads green
- * or olive; iOS reproduces Chrome's GPU downscale (mip to the target's halving level, 2-tap
- * bilinear, binary16-truncated final lerp) so it lands on Chrome's bytes. The caller also hands it
- * the same thumbnail URL desktop reads.
+ * are counted: Android's `Bitmap.createScaledBitmap(..., filter = true)` plain bilinear resample,
+ * which iOS mirrors, so both platforms pick the same accent.
  */
 fun pickArtworkColor(image: ImageBitmap): Color? {
     if (image.width <= 0 || image.height <= 0) return null
@@ -48,9 +45,8 @@ fun pickArtworkColor(image: ImageBitmap): Color? {
 /**
  * The 32x32 ARGB pixels the accent picker votes on for the cover at [url], decoded as [image].
  *
- * iOS reads the cover's own bytes to tell a JPEG apart: Chrome uploads a JPEG as Y/Cb/Cr planes
- * and filters the planes, so a JPEG cover is resampled through the plane path; every other cover
- * takes the RGBA path [toReadableBitmap] models. Android keeps its plain resample.
+ * Android scales the cover with `Bitmap.createScaledBitmap(..., filter = true)`; iOS calls the same
+ * plain bilinear resample through [toReadableBitmap], so the picker follows the Android app.
  */
 internal expect suspend fun artworkPickerPixels(
     image: ImageBitmap,

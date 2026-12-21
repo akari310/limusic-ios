@@ -21,12 +21,11 @@ expect fun Image.toImageBitmap(): ImageBitmap
  * Software-readable [width]x[height] copy of this bitmap, for pixel work: the artwork picker reads
  * the cover at 32x32 and the immersive backdrop reads it at its mesh size.
  *
- * The two actuals resample the way their platform lets them: Android goes through
- * Bitmap.createScaledBitmap because Coil hands back HARDWARE bitmaps, which keep their pixels on
- * the GPU (reading them, or drawing them into a software canvas, throws); iOS reproduces Chrome's
- * GPU canvas downscale (mip level, pixel-centre 2-tap bilinear, binary16-truncated final lerp),
- * because desktop picks its artwork accent from a 32x32 `drawImage` and the picker has to land on
- * the same bytes.
+ * The two actuals scale the way Android does: Bitmap.createScaledBitmap with bilinear filtering
+ * because Coil hands back HARDWARE bitmaps, which keep their pixels on the GPU (reading them, or
+ * drawing them into a software canvas, throws); iOS uses the same plain 2-tap bilinear resample
+ * (pixel-centre, edges clamped), so both platforms hand the accent picker the same 32x32 pixels
+ * and iOS follows the Android app rather than desktop's Chrome canvas.
  */
 expect fun ImageBitmap.toReadableBitmap(
     width: Int,
