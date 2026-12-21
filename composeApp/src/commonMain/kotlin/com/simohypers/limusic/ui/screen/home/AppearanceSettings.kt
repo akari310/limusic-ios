@@ -79,7 +79,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.materialkolor.hct.Hct
+import com.simohypers.limusic.Platform
 import com.simohypers.limusic.domain.manager.DataStoreManager
+import com.simohypers.limusic.getPlatform
 import com.simohypers.limusic.expect.ui.deleteFontFile
 import com.simohypers.limusic.expect.ui.filePickerResult
 import com.simohypers.limusic.expect.ui.importFontFile
@@ -99,6 +101,7 @@ import com.simohypers.limusic.ui.icon.SkipNext
 import com.simohypers.limusic.ui.icon.SkipPrevious
 import com.simohypers.limusic.ui.icon.LimusicIcons
 import com.simohypers.limusic.ui.icon.Undo
+import com.simohypers.limusic.ui.theme.AccentEngine
 import com.simohypers.limusic.ui.theme.AccentSwatches
 import com.simohypers.limusic.ui.theme.AppFont
 import com.simohypers.limusic.ui.theme.Appearance
@@ -117,6 +120,8 @@ import com.simohypers.limusic.ui.theme.rememberThemeScheme
 import com.simohypers.limusic.ui.theme.typo
 import com.simohypers.limusic.viewModel.SharedViewModel
 import limusic.composeapp.generated.resources.Res
+import limusic.composeapp.generated.resources.accent_engine
+import limusic.composeapp.generated.resources.accent_engine_hint
 import limusic.composeapp.generated.resources.appearance_accent
 import limusic.composeapp.generated.resources.appearance_accent_artwork_note
 import limusic.composeapp.generated.resources.appearance_accent_hint
@@ -181,6 +186,7 @@ fun AppearanceSettings(
     val look by sharedViewModel.appearance.collectAsStateWithLifecycle()
     val themeMode by sharedViewModel.themeMode.collectAsStateWithLifecycle()
     val artworkColors by sharedViewModel.artworkColors.collectAsStateWithLifecycle()
+    val accentEngine by sharedViewModel.accentEngine.collectAsStateWithLifecycle()
     val compactNavBar by sharedViewModel.compactNavBar.collectAsStateWithLifecycle()
     val deviceLink = koinInject<DeviceLinkRepository>()
     val linked = deviceLink.link.collectAsStateWithLifecycle().value.paired
@@ -283,6 +289,20 @@ fun AppearanceSettings(
             smallSubtitle = true,
             switch = ((artworkColors == DataStoreManager.TRUE) to { sharedViewModel.setArtworkColors(it) }),
         )
+        // iOS-only: which app's picker to copy. Android and desktop have just their own.
+        if (getPlatform() == Platform.iOS) {
+            SettingItem(
+                title = stringResource(Res.string.accent_engine),
+                subtitle = stringResource(Res.string.accent_engine_hint),
+                smallSubtitle = true,
+                otherView = {
+                    AccentEnginePicker(
+                        engine = AccentEngine.fromStored(accentEngine),
+                        onEngine = { sharedViewModel.setAccentEngine(it.name) },
+                    )
+                },
+            )
+        }
     }
 
     SettingGroup(title = stringResource(Res.string.appearance_interface)) {
@@ -489,6 +509,28 @@ private fun ModePicker(
                 shape = SegmentedButtonDefaults.itemShape(i, modes.size),
                 enabled = enabled,
                 label = { Text(label, maxLines = 1) },
+            )
+        }
+    }
+}
+
+/**
+ * iOS's cover accent engine: Android's picker by default, or Windows desktop's Chrome pipeline.
+ * The labels are product names, so they stay untranslated.
+ */
+@Composable
+private fun AccentEnginePicker(
+    engine: AccentEngine,
+    onEngine: (AccentEngine) -> Unit,
+) {
+    val engines = AccentEngine.entries
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        engines.forEachIndexed { i, option ->
+            SegmentedButton(
+                selected = engine == option,
+                onClick = { onEngine(option) },
+                shape = SegmentedButtonDefaults.itemShape(i, engines.size),
+                label = { Text(option.label, maxLines = 1) },
             )
         }
     }

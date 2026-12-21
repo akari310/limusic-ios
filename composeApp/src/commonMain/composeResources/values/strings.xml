@@ -392,6 +392,8 @@
     <string name="appearance_font_remove">Remove %1$s</string>
     <string name="artwork_colors">Adapt colors to artwork</string>
     <string name="artwork_colors_description">While a song plays, the accent and backgrounds take their color from its cover</string>
+    <string name="accent_engine">Cover accent picker</string>
+    <string name="accent_engine_hint">Android takes the accent the way the Android app does; Windows matches the desktop app's Chrome canvas. Android is the default.</string>
     <string name="relax">Relax</string>
     <string name="sleep">Sleep</string>
     <string name="energize">Energize</string>

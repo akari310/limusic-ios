@@ -16,6 +16,8 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import com.simohypers.limusic.expect.ui.toImageBitmap
 import com.simohypers.limusic.logger.Logger
+import com.simohypers.limusic.ui.theme.AccentEngine
+import com.simohypers.limusic.ui.theme.LocalAccentEngine
 import com.simohypers.limusic.ui.theme.artworkPickerPixels
 import com.simohypers.limusic.ui.theme.pickArtworkColor
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +60,8 @@ internal fun rememberPagerCoverColor(state: NowPlayingContentState): Color? {
     val below by remember(pager) { derivedStateOf { pager.pageBelow() } }
     val from = state.pageCover(below)
     val to = state.pageCover(below + 1)
-    val colors = rememberCoverColors(listOfNotNull(state.pageCover(below - 1), from, to, state.pageCover(below + 2)))
+    val engine = LocalAccentEngine.current
+    val colors = rememberCoverColors(listOfNotNull(state.pageCover(below - 1), from, to, state.pageCover(below + 2)), engine)
     val read = from != null && colors.containsKey(from)
     val fromColor = from?.let { colors[it] }
     val toColor = to?.let { colors[it] }
@@ -78,11 +81,15 @@ internal fun rememberPagerCoverColor(state: NowPlayingContentState): Color? {
 
 /** [coverColor] of each of [urls], filled in as they are read; a url read with no colour maps to null. */
 @Composable
-private fun rememberCoverColors(urls: List<String>): Map<String, Color?> {
+private fun rememberCoverColors(
+    urls: List<String>,
+    engine: AccentEngine,
+): Map<String, Color?> {
     val context = LocalPlatformContext.current
-    val colors = remember { mutableStateMapOf<String, Color?>() }
-    LaunchedEffect(urls) {
-        for (url in urls) if (!colors.containsKey(url)) colors[url] = coverColor(context, url)
+    // Keyed on the engine: a cached pick belongs to the picker that made it.
+    val colors = remember(engine) { mutableStateMapOf<String, Color?>() }
+    LaunchedEffect(urls, engine) {
+        for (url in urls) if (!colors.containsKey(url)) colors[url] = coverColor(context, url, engine)
     }
     return colors
 }
@@ -91,6 +98,7 @@ private fun rememberCoverColors(urls: List<String>): Map<String, Color?> {
 internal suspend fun coverColor(
     context: PlatformContext,
     url: String,
+    engine: AccentEngine,
 ): Color? {
     val image =
         SingletonImageLoader
@@ -98,9 +106,9 @@ internal suspend fun coverColor(
             .execute(ImageRequest.Builder(context).data(url).size(Size.ORIGINAL).build())
             .image ?: return null
     val bitmap = image.toImageBitmap()
-    Logger.i("ArtworkAccent", "cover ${bitmap.width}x${bitmap.height} ${bitmap.config}")
+    Logger.i("ArtworkAccent", "cover ${bitmap.width}x${bitmap.height} ${bitmap.config} engine=${engine.name}")
     return withContext(Dispatchers.Default) {
-        runCatching { pickArtworkColor(artworkPickerPixels(bitmap, url)) }
+        runCatching { pickArtworkColor(artworkPickerPixels(bitmap, url, engine)) }
             .onFailure { Logger.w("ArtworkAccent", "pick failed: $it") }
             .getOrNull()
     }

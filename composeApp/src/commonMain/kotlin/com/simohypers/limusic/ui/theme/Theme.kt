@@ -87,6 +87,13 @@ val LocalForcedDarkColorScheme = staticCompositionLocalOf<ColorScheme?> { null }
  */
 val LocalArtworkColors = staticCompositionLocalOf { false }
 
+/**
+ * Which app's accent picker the cover colours are read with. Android by default; iOS can pick the
+ * Windows engine. Re-reading the covers is keyed on this, so flipping the setting recolours the
+ * player without a restart.
+ */
+val LocalAccentEngine = staticCompositionLocalOf { AccentEngine.DEFAULT }
+
 /** "Flat progress bar": the seek bars and the mini player ring draw a plain line, never the wave. */
 val LocalFlatProgressBar = staticCompositionLocalOf { false }
 
@@ -226,6 +233,7 @@ fun AppTheme(
     // plays or the cover has no colour. Layered over the theme, which comes back untouched.
     artworkColor: Color? = null,
     flatProgressBar: Boolean = false,
+    accentEngine: AccentEngine = AccentEngine.DEFAULT,
     content:
         @Composable()
         () -> Unit,
@@ -236,7 +244,10 @@ fun AppTheme(
     val forcedDarkScheme = if (isDark) colorScheme else rememberThemeScheme(appearance, true, artworkColor)
     SystemBarAppearanceEffect(isDark)
     val cornerScale = appearance.cornerScale
-    SideEffect { Corners.scale = cornerScale }
+    SideEffect {
+        Corners.scale = cornerScale
+        activeAccentEngine = accentEngine
+    }
     val fonts = AppFonts(rememberFontFamily(appearance.bodyFont), rememberFontFamily(appearance.headingFont))
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
@@ -252,6 +263,7 @@ fun AppTheme(
                 LocalAppFonts provides fonts,
                 LocalAppScheme provides (colorScheme to isDark),
                 LocalArtworkColors provides (artworkColor != null),
+                LocalAccentEngine provides accentEngine,
                 LocalFlatProgressBar provides flatProgressBar,
                 content = content,
             )

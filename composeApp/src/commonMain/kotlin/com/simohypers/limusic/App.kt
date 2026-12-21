@@ -82,6 +82,7 @@ import com.simohypers.limusic.ui.component.navigateToTab
 import com.simohypers.limusic.ui.screen.player.NowPlayingScreen
 import com.simohypers.limusic.ui.screen.player.NowPlayingScreenContent
 import com.simohypers.limusic.ui.screen.player.content.coverColor
+import com.simohypers.limusic.ui.theme.AccentEngine
 import com.simohypers.limusic.ui.theme.AppTheme
 import com.simohypers.limusic.ui.theme.desktopPanelDark
 import com.simohypers.limusic.ui.theme.desktopWindowDark
@@ -129,12 +130,15 @@ fun App(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val artworkColors by viewModel.artworkColors.collectAsStateWithLifecycle()
+    val accentEngineStored by viewModel.accentEngine.collectAsStateWithLifecycle()
+    val accentEngine = remember(accentEngineStored) { AccentEngine.fromStored(accentEngineStored) }
     val flatProgressBar by viewModel.flatProgressBar.collectAsStateWithLifecycle()
     val compactNavBar by viewModel.compactNavBar.collectAsStateWithLifecycle()
     val artworkColor =
         rememberArtworkColor(
             url = nowPlayingData?.songEntity?.thumbnails ?: nowPlayingData?.mediaItem?.metadata?.artworkUri,
             enabled = artworkColors == TRUE,
+            engine = accentEngine,
             saved = viewModel.artworkColor,
             onColor = viewModel::setArtworkColor,
         )
@@ -392,6 +396,7 @@ fun App(
         appearance = appearance,
         artworkColor = artworkColor,
         flatProgressBar = flatProgressBar,
+        accentEngine = accentEngine,
     ) {
         // Read inside AppTheme so MaterialTheme reflects the resolved scheme (light background is #FFFFFF).
         val isLightScheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
@@ -607,6 +612,7 @@ fun App(
 private fun rememberArtworkColor(
     url: String?,
     enabled: Boolean,
+    engine: AccentEngine,
     // The last colour, kept by the view model: a cold start opens in it while the saved queue comes
     // back, and a recreated activity carries on in it instead of flashing the theme's accent.
     saved: Color?,
@@ -617,14 +623,14 @@ private fun rememberArtworkColor(
     // Until the first track shows up, no track means the queue isn't restored yet, not nothing playing.
     // ponytail: a saved queue that fails to come back leaves the saved colour up until something plays.
     var sawTrack by remember { mutableStateOf(false) }
-    LaunchedEffect(url, enabled) {
+    LaunchedEffect(url, enabled, engine) {
         if (!enabled || url == null) {
             if (!enabled || sawTrack) color = null
         } else {
             sawTrack = true
             // Decoded on the track change; the open player reads the covers around it ahead and
             // blends them as they slide (rememberPagerCoverColor).
-            color = coverColor(context, url)
+            color = coverColor(context, url, engine)
         }
         onColor(color)
     }

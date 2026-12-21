@@ -1438,6 +1438,15 @@ class SharedViewModel(
         }
     }
 
+    /** One of [DataStoreManager.ACCENT_ENGINE_ANDROID] (default) or [DataStoreManager.ACCENT_ENGINE_WINDOWS]. */
+    val accentEngine: StateFlow<String> = dataStoreManager.accentEngine.stateInStored()
+
+    fun setAccentEngine(engine: String) {
+        viewModelScope.launch {
+            dataStoreManager.setAccentEngine(engine)
+        }
+    }
+
     fun setNowPlayingStyle(style: String) {
         viewModelScope.launch {
             dataStoreManager.setNowPlayingStyle(style)

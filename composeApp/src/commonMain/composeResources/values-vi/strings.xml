@@ -373,6 +373,8 @@
     <string name="appearance_font_remove">Xóa %1$s</string>
     <string name="artwork_colors">Đồng bộ màu theo ảnh bìa</string>
     <string name="artwork_colors_description">Khi phát nhạc, màu nhấn và nền lấy theo màu ảnh bìa</string>
+    <string name="accent_engine">Cách lấy màu bìa</string>
+    <string name="accent_engine_hint">Android lấy màu như bản Android; Windows khớp canvas Chrome của bản PC. Mặc định là Android.</string>
     <string name="relax">Thư giãn</string>
     <string name="sleep">Dễ ngủ</string>
     <string name="energize">Năng lượng</string>

@@ -348,6 +348,14 @@ interface DataStoreManager {
 
     suspend fun setArtworkColors(enable: Boolean)
 
+    /**
+     * Which app's cover accent picker iOS reproduces: [ACCENT_ENGINE_ANDROID] (the default) or
+     * [ACCENT_ENGINE_WINDOWS]. Android itself always picks the Android way and ignores this.
+     */
+    val accentEngine: Flow<String>
+
+    suspend fun setAccentEngine(engine: String)
+
     /** Pre-presets custom colour, 8-digit ARGB hex (e.g. "FF8ECAE6"). Read like [themeColorSource]. */
     val customThemeColor: Flow<String>
 
@@ -499,6 +507,10 @@ interface DataStoreManager {
         const val NOW_PLAYING_STYLE_SPOTIFY = "SPOTIFY"
         const val NOW_PLAYING_STYLE_M3_EXPRESSIVE = "M3_EXPRESSIVE"
         const val NOW_PLAYING_STYLE_IMMERSIVE = "APPLE_MUSIC"
+
+        // Match AccentEngine's enum names; anything else stored reads as ANDROID.
+        const val ACCENT_ENGINE_ANDROID = "ANDROID"
+        const val ACCENT_ENGINE_WINDOWS = "WINDOWS"
 
         const val EQUALIZER_TYPE_BUILT_IN = "BUILT_IN"
         const val EQUALIZER_TYPE_SYSTEM = "SYSTEM"

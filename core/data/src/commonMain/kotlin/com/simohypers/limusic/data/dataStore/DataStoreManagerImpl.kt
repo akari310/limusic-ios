@@ -590,6 +590,19 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    override val accentEngine =
+        settingsDataStore.data.map { preferences ->
+            preferences[ACCENT_ENGINE] ?: DataStoreManager.ACCENT_ENGINE_ANDROID
+        }
+
+    override suspend fun setAccentEngine(engine: String) {
+        withContext(ioDispatcher) {
+            settingsDataStore.edit { settings ->
+                settings[ACCENT_ENGINE] = engine
+            }
+        }
+    }
+
     override val customThemeColor =
         settingsDataStore.data.map { preferences ->
             preferences[CUSTOM_THEME_COLOR] ?: DataStoreManager.DEFAULT_THEME_COLOR_HEX
@@ -1336,6 +1349,7 @@ internal class DataStoreManagerImpl(
         val THEME_COLOR_SOURCE = stringPreferencesKey("theme_color_source")
         val CUSTOM_THEME_COLOR = stringPreferencesKey("custom_theme_color")
         val ARTWORK_COLORS = stringPreferencesKey("artwork_colors")
+        val ACCENT_ENGINE = stringPreferencesKey("accent_engine")
         val NOW_PLAYING_STYLE = stringPreferencesKey("now_playing_style")
         val ROMANIZATION_LANGUAGES = stringPreferencesKey("romanization_languages")
         val LYRICS_OFFSET_MS = intPreferencesKey("lyrics_offset_ms")

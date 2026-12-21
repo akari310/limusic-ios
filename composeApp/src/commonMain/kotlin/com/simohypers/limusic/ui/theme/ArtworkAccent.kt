@@ -19,6 +19,10 @@ import kotlin.math.sqrt
  * highest summed score wins. Its mean colour comes back raw; [toArtworkAccent] bands it to the
  * brightness the mode needs, so one stored pick serves both light and dark and matches the desktop
  * app's accent instead of Material's HCT scheme.
+ *
+ * The 32x32 input is where the platforms differ: [artworkPickerPixels] takes an [AccentEngine],
+ * Android's plain bilinear resample by default (the Android app's picker) or desktop Chrome's
+ * pipeline for the Windows engine.
  */
 
 internal const val PICK_SIZE = 32
@@ -33,7 +37,7 @@ private const val S_MAX = 0.85
  *
  * The cover is scaled straight to 32x32 with the platform's [toReadableBitmap] before the votes
  * are counted: Android's `Bitmap.createScaledBitmap(..., filter = true)` plain bilinear resample,
- * which iOS mirrors, so both platforms pick the same accent.
+ * which iOS mirrors in its default [AccentEngine.ANDROID] engine.
  */
 fun pickArtworkColor(image: ImageBitmap): Color? {
     if (image.width <= 0 || image.height <= 0) return null
@@ -43,14 +47,17 @@ fun pickArtworkColor(image: ImageBitmap): Color? {
 }
 
 /**
- * The 32x32 ARGB pixels the accent picker votes on for the cover at [url], decoded as [image].
+ * The 32x32 ARGB pixels the accent picker votes on for the cover at [url], decoded as [image],
+ * read the way [engine]'s platform reads a cover.
  *
- * Android scales the cover with `Bitmap.createScaledBitmap(..., filter = true)`; iOS calls the same
- * plain bilinear resample through [toReadableBitmap], so the picker follows the Android app.
+ * Android has one way: `Bitmap.createScaledBitmap(..., filter = true)`, a plain bilinear resample.
+ * iOS has both: [AccentEngine.ANDROID] calls the same plain bilinear resample, [AccentEngine.WINDOWS]
+ * reproduces desktop Chrome's canvas (mip + Y/Cb/Cr JPEG planes).
  */
 internal expect suspend fun artworkPickerPixels(
     image: ImageBitmap,
     url: String,
+    engine: AccentEngine,
 ): IntArray
 
 /** [pickArtworkColor] over the 32x32 ARGB [pixels] desktop's picker would see. */
