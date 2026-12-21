@@ -21,9 +21,13 @@ import kotlin.math.roundToInt
 
 /**
  * Official Android 1.2.0 picker (`SimoHypers/limusic-android` `PagerBlend.kt`):
- * mirrors Coil 3 `StaticImageDecoder` / `BitmapFactoryDecoder` (`computeSampleSize` -> `jpeg_idct_4x4` / `jpeg_idct_2x2`
- * -> real Skia `SkSamplingOptions(FilterMode.LINEAR, MipmapMode.NONE)` to `Scale.FIT` -> `Bitmap.createScaledBitmap(112, 112, true)`)
- * before feeding `com.materialkolor.ktx.themeColorOrNull()`.
+ * mirrors Coil 3 `StaticImageDecoder` (API 29+) + `hwui/ImageDecoder.cpp` +
+ * `SkAndroidCodec::computeSampleSize` + `SkSampledCodec::accountForNativeScaling`:
+ * - `sampleSize = 2 / 4` (e.g. `544x544 -> 4 -> 136x136`) uses native `jpeg_idct_4x4` / `jpeg_idct_2x2`.
+ * - Non-native `sampleSize > 1` (e.g. `400x225 -> 3 -> 133x75`) uses `SkSampledCodec` point sampling
+ *   starting at `sampleSize / 2` over the full decoded image.
+ * - Both paths scale to `Scale.FIT` and `112x112` via real Skia `FilterMode.LINEAR` (`BlendMode.SRC`)
+ *   before feeding `com.materialkolor.ktx.themeColorOrNull()`.
  */
 internal actual suspend fun androidThemeColor(
     image: ImageBitmap,
@@ -35,34 +39,82 @@ internal actual suspend fun androidThemeColor(
         val header = bytes?.let { peekJpegHeader(it) }
         if (bytes != null && header != null) {
             val (srcW, srcH, _) = header
-            val sampleW = (srcW / ANDROID_PICK_SIZE).takeHighestOneBit()
-            val sampleH = (srcH / ANDROID_PICK_SIZE).takeHighestOneBit()
-            val inSampleSize = maxOf(sampleW, sampleH).coerceAtLeast(1)
-            if (inSampleSize == 2 || inSampleSize == 4) {
-                val decoded = runCatching { decodeJpegScaled(bytes, inSampleSize) }.getOrNull()
+            val scale =
+                min(
+                    ANDROID_PICK_SIZE.toDouble() / srcW,
+                    ANDROID_PICK_SIZE.toDouble() / srcH,
+                ).coerceAtMost(1.0)
+            val targetW = (srcW * scale).roundToInt().coerceAtLeast(1)
+            val targetH = (srcH * scale).roundToInt().coerceAtLeast(1)
+            val sampleSize = minOf(srcW / targetW, srcH / targetH).coerceAtLeast(1)
+
+            val nativeSample =
+                when {
+                    sampleSize == 2 || sampleSize == 4 -> sampleSize
+                    sampleSize > 4 && sampleSize % 4 == 0 -> 4
+                    sampleSize > 2 && sampleSize % 2 == 0 -> 2
+                    else -> 1
+                }
+            val skipSample = sampleSize / nativeSample
+
+            if (nativeSample == 2 || nativeSample == 4) {
+                val decoded = runCatching { decodeJpegScaled(bytes, nativeSample) }.getOrNull()
                 if (decoded != null) {
-                    val scale =
-                        min(
-                            ANDROID_PICK_SIZE.toDouble() / decoded.width,
-                            ANDROID_PICK_SIZE.toDouble() / decoded.height,
-                        ).coerceAtMost(1.0)
-                    val fitW = (decoded.width * scale).roundToInt().coerceAtLeast(1)
-                    val fitH = (decoded.height * scale).roundToInt().coerceAtLeast(1)
-                    val srcBmp = readableBitmapFromArgb(decoded.pixels, decoded.width, decoded.height)
-                    val fitted = skiaLinearScale(srcBmp, fitW, fitH)
+                    val preBmp =
+                        if (skipSample > 1) {
+                            skSampledArgb(decoded.pixels, decoded.width, decoded.height, skipSample)
+                        } else {
+                            readableBitmapFromArgb(decoded.pixels, decoded.width, decoded.height)
+                        }
+                    val fitted = skiaLinearScale(preBmp, targetW, targetH)
                     val final112 =
-                        if (fitW == ANDROID_PICK_SIZE && fitH == ANDROID_PICK_SIZE) {
+                        if (targetW == ANDROID_PICK_SIZE && targetH == ANDROID_PICK_SIZE) {
                             fitted
                         } else {
                             skiaLinearScale(fitted, ANDROID_PICK_SIZE, ANDROID_PICK_SIZE)
                         }
-                    Logger.i("ArtworkAccent", "android-idct/$inSampleSize ${srcW}x${srcH}->${decoded.width}x${decoded.height}->${fitW}x${fitH}->112")
+                    Logger.i("ArtworkAccent", "android-idct/$nativeSample${if (skipSample > 1) "*$skipSample" else ""} ${srcW}x${srcH}->${preBmp.width}x${preBmp.height}->${targetW}x${targetH}->112")
                     return@withContext final112.themeColorOrNull()
                 }
+            } else if (skipSample > 1 && image.width == srcW && image.height == srcH) {
+                val full = IntArray(srcW * srcH)
+                image.readPixels(full)
+                val preBmp = skSampledArgb(full, srcW, srcH, skipSample)
+                val fitted = skiaLinearScale(preBmp, targetW, targetH)
+                val final112 =
+                    if (targetW == ANDROID_PICK_SIZE && targetH == ANDROID_PICK_SIZE) {
+                        fitted
+                    } else {
+                        skiaLinearScale(fitted, ANDROID_PICK_SIZE, ANDROID_PICK_SIZE)
+                    }
+                Logger.i("ArtworkAccent", "android-sample/$skipSample ${srcW}x${srcH}->${preBmp.width}x${preBmp.height}->${targetW}x${targetH}->112")
+                return@withContext final112.themeColorOrNull()
             }
         }
         image.androidReadableBitmap(ANDROID_PICK_SIZE, ANDROID_PICK_SIZE).themeColorOrNull()
     }
+
+/** Exact Skia `SkSampledCodec` + `SkSwizzler` point-sampling (`start = sample / 2`, `dim = src / sample`). */
+private fun skSampledArgb(
+    src: IntArray,
+    sw: Int,
+    sh: Int,
+    sample: Int,
+): ImageBitmap {
+    val dw = if (sample > sw) 1 else sw / sample
+    val dh = if (sample > sh) 1 else sh / sample
+    val start = sample / 2
+    val out = IntArray(dw * dh)
+    var o = 0
+    for (y in 0 until dh) {
+        val sy = (start + y * sample).coerceIn(0, sh - 1) * sw
+        for (x in 0 until dw) {
+            val sx = (start + x * sample).coerceIn(0, sw - 1)
+            out[o++] = src[sy + sx]
+        }
+    }
+    return readableBitmapFromArgb(out, dw, dh)
+}
 
 /**
  * The picker's 32x32 input for an iOS cover, following the app [engine] names.
