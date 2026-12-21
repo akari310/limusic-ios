@@ -7,7 +7,7 @@ import com.simohypers.limusic.expect.ui.androidReadableBitmap
 import com.simohypers.limusic.expect.ui.decodeJpegScaled
 import com.simohypers.limusic.expect.ui.peekJpegHeader
 import com.simohypers.limusic.expect.ui.readableBitmapFromArgb
-import com.simohypers.limusic.expect.ui.skiaBilinear4Bit
+import com.simohypers.limusic.expect.ui.skiaLinearScale
 import com.simohypers.limusic.expect.ui.windowsCpuMip32
 import com.simohypers.limusic.logger.Logger
 import com.simohypers.limusic.ui.component.artworkTintHttpClient
@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 /**
  * Official Android 1.2.0 picker (`SimoHypers/limusic-android` `PagerBlend.kt`):
  * mirrors Coil 3 `StaticImageDecoder` / `BitmapFactoryDecoder` (`computeSampleSize` -> `jpeg_idct_4x4` / `jpeg_idct_2x2`
- * -> Skia `S32_opaque_D32_filter_DX` 4-bit bilinear to `Scale.FIT` -> `Bitmap.createScaledBitmap(112, 112, true)`)
+ * -> real Skia `SkSamplingOptions(FilterMode.LINEAR, MipmapMode.NONE)` to `Scale.FIT` -> `Bitmap.createScaledBitmap(112, 112, true)`)
  * before feeding `com.materialkolor.ktx.themeColorOrNull()`.
  */
 internal actual suspend fun androidThemeColor(
@@ -48,10 +48,16 @@ internal actual suspend fun androidThemeColor(
                         ).coerceAtMost(1.0)
                     val fitW = (decoded.width * scale).roundToInt().coerceAtLeast(1)
                     val fitH = (decoded.height * scale).roundToInt().coerceAtLeast(1)
-                    val fitted = skiaBilinear4Bit(decoded.pixels, decoded.width, decoded.height, fitW, fitH)
-                    val final112 = skiaBilinear4Bit(fitted, fitW, fitH, ANDROID_PICK_SIZE, ANDROID_PICK_SIZE)
+                    val srcBmp = readableBitmapFromArgb(decoded.pixels, decoded.width, decoded.height)
+                    val fitted = skiaLinearScale(srcBmp, fitW, fitH)
+                    val final112 =
+                        if (fitW == ANDROID_PICK_SIZE && fitH == ANDROID_PICK_SIZE) {
+                            fitted
+                        } else {
+                            skiaLinearScale(fitted, ANDROID_PICK_SIZE, ANDROID_PICK_SIZE)
+                        }
                     Logger.i("ArtworkAccent", "android-idct/$inSampleSize ${srcW}x${srcH}->${decoded.width}x${decoded.height}->${fitW}x${fitH}->112")
-                    return@withContext readableBitmapFromArgb(final112, ANDROID_PICK_SIZE, ANDROID_PICK_SIZE).themeColorOrNull()
+                    return@withContext final112.themeColorOrNull()
                 }
             }
         }

@@ -9,11 +9,18 @@ import coil3.toBitmap
 import kotlin.math.floor
 import kotlin.math.max
 import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.BlendMode
+import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.MipmapMode
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Image as SkiaImage
 import com.simohypers.limusic.ui.theme.AccentEngine
 import com.simohypers.limusic.ui.theme.activeAccentEngine
@@ -659,6 +666,28 @@ private fun skMipmapHqHalve(
         }
     }
     return Triple(out, nw, nh)
+}
+
+/**
+ * Exact Android 16 Skia `SkCanvas::drawImageRect(..., SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kNone))`
+ * scale used by `hwui/ImageDecoder.cpp` and `Bitmap.createScaledBitmap(..., filter = true)`.
+ */
+internal fun skiaLinearScale(
+    src: ImageBitmap,
+    dw: Int,
+    dh: Int,
+): ImageBitmap {
+    if (src.width == dw && src.height == dh) return src
+    val out = Bitmap()
+    out.allocPixels(ImageInfo(dw, dh, ColorType.BGRA_8888, ColorAlphaType.OPAQUE, ColorSpace.sRGB))
+    val img = SkiaImage.makeFromBitmap(src.asSkiaBitmap())
+    val srcRect = Rect.makeXYWH(0f, 0f, src.width.toFloat(), src.height.toFloat())
+    val dstRect = Rect.makeXYWH(0f, 0f, dw.toFloat(), dh.toFloat())
+    val paint = Paint().apply { blendMode = BlendMode.SRC }
+    val canvas = Canvas(out)
+    canvas.drawImageRect(img, srcRect, dstRect, FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE), paint, false)
+    out.setImmutable()
+    return out.asComposeImageBitmap()
 }
 
 /** Skia `S32_opaque_D32_filter_DX` 4-bit bilinear scaling using IEEE-754 float32 `invScale`. */
