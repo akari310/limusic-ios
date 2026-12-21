@@ -329,8 +329,9 @@ private fun AudioOutput.kindLabel(): String? =
 
 private fun AudioOutput.icon(): ImageVector =
     when (kind) {
-        // The phone's own speaker on Android; the system default on desktop, which is a computer.
-        AudioOutputKind.DEVICE_SPEAKER -> if (getPlatform() == Platform.Android) LimusicIcons.Smartphone else LimusicIcons.Speaker
+        // The phone's own speaker on Android and iOS, matching Device Link's phone icon; the
+        // system default on desktop, which is a computer.
+        AudioOutputKind.DEVICE_SPEAKER -> if (getPlatform() == Platform.Desktop) LimusicIcons.Speaker else LimusicIcons.Smartphone
         AudioOutputKind.WIRED, AudioOutputKind.BLUETOOTH, AudioOutputKind.USB -> LimusicIcons.Headphones
         AudioOutputKind.HDMI, AudioOutputKind.OTHER -> LimusicIcons.Speaker
     }

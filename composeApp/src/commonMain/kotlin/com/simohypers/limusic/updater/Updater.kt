@@ -1,7 +1,9 @@
 package com.simohypers.limusic.updater
 
 import com.simohypers.limusic.BuildKonfig
+import com.simohypers.limusic.Platform
 import com.simohypers.limusic.common.AppIdentity
+import com.simohypers.limusic.getPlatform
 import com.simohypers.limusic.domain.manager.DataStoreManager
 import com.simohypers.limusic.expect.downloadAndInstallApk
 import com.simohypers.limusic.expect.preferredAbi
@@ -121,6 +123,8 @@ object Updater {
 
     /** The newest release above this build that has an APK for this phone, or null. */
     suspend fun findUpdate(): AvailableUpdate? {
+        // iOS ships from the ios repo as an IPA; the Android release feed's APKs are not our updates.
+        if (getPlatform() == Platform.iOS) return null
         val current = VersionManager.getVersionName()
         // Beta takes the highest of every release, prereleases included. Turned off on an RC, it
         // keeps that RC until a release passes it, as on desktop.
