@@ -554,9 +554,9 @@ internal fun windowsCpuMip32(
     alreadyHalfIdct: Boolean = false,
 ): IntArray {
     if (sw <= 0 || sh <= 0) return IntArray(PICK_SIZE * PICK_SIZE)
-    if (alreadyHalfIdct) return skiaBilinear4Bit32(src, sw, sh)
+    if (alreadyHalfIdct) return skiaBilinear4Bit(src, sw, sh, PICK_SIZE, PICK_SIZE)
     val lv = mipLevelForSize(sw, sh, PICK_SIZE, PICK_SIZE)
-    if (lv == 0) return skiaBilinear4Bit32(src, sw, sh)
+    if (lv == 0) return skiaBilinear4Bit(src, sw, sh, PICK_SIZE, PICK_SIZE)
 
     var cur = src
     var cw = sw
@@ -579,7 +579,7 @@ internal fun windowsCpuMip32(
         cw = tw
         ch = th
     }
-    return skiaBilinear4Bit32(cur, cw, ch)
+    return skiaBilinear4Bit(cur, cw, ch, PICK_SIZE, PICK_SIZE)
 }
 
 /** `SkMipmapHQDownSampler::buildLevel` for 8888 pixels (2x2/2x3/3x2/3x3, truncating right shift). */
@@ -661,28 +661,31 @@ private fun skMipmapHqHalve(
     return Triple(out, nw, nh)
 }
 
-/** Skia `S32_opaque_D32_filter_DX` 4-bit bilinear down to 32x32 using IEEE-754 float32 `invScale`. */
-private fun skiaBilinear4Bit32(
+/** Skia `S32_opaque_D32_filter_DX` 4-bit bilinear scaling using IEEE-754 float32 `invScale`. */
+internal fun skiaBilinear4Bit(
     src: IntArray,
     sw: Int,
     sh: Int,
+    dw: Int,
+    dh: Int,
 ): IntArray {
-    val x0 = IntArray(PICK_SIZE)
-    val x1 = IntArray(PICK_SIZE)
-    val sx = IntArray(PICK_SIZE)
-    val y0 = IntArray(PICK_SIZE)
-    val y1 = IntArray(PICK_SIZE)
-    val sy = IntArray(PICK_SIZE)
-    fillSkiaAxisF32(sw, PICK_SIZE, x0, x1, sx)
-    fillSkiaAxisF32(sh, PICK_SIZE, y0, y1, sy)
-    val out = IntArray(PICK_SIZE * PICK_SIZE)
+    if (sw == dw && sh == dh) return src
+    val x0 = IntArray(dw)
+    val x1 = IntArray(dw)
+    val sx = IntArray(dw)
+    val y0 = IntArray(dh)
+    val y1 = IntArray(dh)
+    val sy = IntArray(dh)
+    fillSkiaAxisF32(sw, dw, x0, x1, sx)
+    fillSkiaAxisF32(sh, dh, y0, y1, sy)
+    val out = IntArray(dw * dh)
     var o = 0
-    for (y in 0 until PICK_SIZE) {
+    for (y in 0 until dh) {
         val r0 = y0[y] * sw
         val r1 = y1[y] * sw
         val wy1 = sy[y]
         val wy0 = 16 - wy1
-        for (x in 0 until PICK_SIZE) {
+        for (x in 0 until dw) {
             val c0 = x0[x]
             val c1 = x1[x]
             val wx1 = sx[x]

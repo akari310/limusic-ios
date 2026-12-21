@@ -111,23 +111,24 @@ internal suspend fun coverColor(
     url: String,
     engine: AccentEngine,
 ): Color? {
+    val targetUrl = if (engine == AccentEngine.WINDOWS) windowsThumbUrl(url) else url
     val loader = SingletonImageLoader.get(context)
     val image =
         loader
-            .execute(ImageRequest.Builder(context).data(url).size(Size.ORIGINAL).build())
+            .execute(ImageRequest.Builder(context).data(targetUrl).size(Size.ORIGINAL).build())
             .image ?: return null
     val bitmap = image.toImageBitmap()
     val diskBytes: suspend () -> ByteArray? = {
         val cache = loader.diskCache
-        cache?.openSnapshot(url)?.use { snap ->
+        cache?.openSnapshot(targetUrl)?.use { snap ->
             cache.fileSystem.read(snap.data) { readByteArray() }
         }
     }
-    Logger.i("ArtworkAccent", "cover ${bitmap.width}x${bitmap.height} ${bitmap.config} engine=${engine.name} url=$url")
+    Logger.i("ArtworkAccent", "cover ${bitmap.width}x${bitmap.height} ${bitmap.config} engine=${engine.name} url=$targetUrl")
     return when (engine) {
         AccentEngine.ANDROID ->
             withContext(Dispatchers.Default) {
-                runCatching { androidThemeColor(bitmap, url, diskBytes) }
+                runCatching { androidThemeColor(bitmap, targetUrl, diskBytes) }
                     .onSuccess { c ->
                         val hex = c?.let { (it.toArgb() and 0xFFFFFF).toString(16).padStart(6, '0') } ?: "null"
                         Logger.i("ArtworkAccent", "android120 seed=#$hex")
@@ -136,7 +137,7 @@ internal suspend fun coverColor(
             }
         AccentEngine.WINDOWS ->
             withContext(Dispatchers.Default) {
-                runCatching { pickArtworkColor(artworkPickerPixels(bitmap, url, engine, diskBytes)) }
+                runCatching { pickArtworkColor(artworkPickerPixels(bitmap, targetUrl, engine, diskBytes)) }
                     .onFailure { Logger.w("ArtworkAccent", "pick failed: $it") }
                     .getOrNull()
             }

@@ -4,10 +4,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import com.materialkolor.ktx.themeColorOrNull
 import com.simohypers.limusic.expect.ui.androidReadableBitmap
-import com.simohypers.limusic.expect.ui.bilinearScaleArgb
 import com.simohypers.limusic.expect.ui.decodeJpegScaled
 import com.simohypers.limusic.expect.ui.peekJpegHeader
 import com.simohypers.limusic.expect.ui.readableBitmapFromArgb
+import com.simohypers.limusic.expect.ui.skiaBilinear4Bit
 import com.simohypers.limusic.expect.ui.windowsCpuMip32
 import com.simohypers.limusic.logger.Logger
 import com.simohypers.limusic.ui.component.artworkTintHttpClient
@@ -21,9 +21,9 @@ import kotlin.math.roundToInt
 
 /**
  * Official Android 1.2.0 picker (`SimoHypers/limusic-android` `PagerBlend.kt`):
- * mirrors Coil 3 `BitmapFactoryDecoder` (`calculateInSampleSize` -> `jpeg_idct_4x4` / `jpeg_idct_2x2`
- * -> `Scale.FIT` density scale -> `Bitmap.createScaledBitmap(112, 112, true)`) before feeding
- * `com.materialkolor.ktx.themeColorOrNull()`.
+ * mirrors Coil 3 `StaticImageDecoder` / `BitmapFactoryDecoder` (`computeSampleSize` -> `jpeg_idct_4x4` / `jpeg_idct_2x2`
+ * -> Skia `S32_opaque_D32_filter_DX` 4-bit bilinear to `Scale.FIT` -> `Bitmap.createScaledBitmap(112, 112, true)`)
+ * before feeding `com.materialkolor.ktx.themeColorOrNull()`.
  */
 internal actual suspend fun androidThemeColor(
     image: ImageBitmap,
@@ -48,8 +48,8 @@ internal actual suspend fun androidThemeColor(
                         ).coerceAtMost(1.0)
                     val fitW = (decoded.width * scale).roundToInt().coerceAtLeast(1)
                     val fitH = (decoded.height * scale).roundToInt().coerceAtLeast(1)
-                    val fitted = bilinearScaleArgb(decoded.pixels, decoded.width, decoded.height, fitW, fitH)
-                    val final112 = bilinearScaleArgb(fitted, fitW, fitH, ANDROID_PICK_SIZE, ANDROID_PICK_SIZE)
+                    val fitted = skiaBilinear4Bit(decoded.pixels, decoded.width, decoded.height, fitW, fitH)
+                    val final112 = skiaBilinear4Bit(fitted, fitW, fitH, ANDROID_PICK_SIZE, ANDROID_PICK_SIZE)
                     Logger.i("ArtworkAccent", "android-idct/$inSampleSize ${srcW}x${srcH}->${decoded.width}x${decoded.height}->${fitW}x${fitH}->112")
                     return@withContext readableBitmapFromArgb(final112, ANDROID_PICK_SIZE, ANDROID_PICK_SIZE).themeColorOrNull()
                 }
