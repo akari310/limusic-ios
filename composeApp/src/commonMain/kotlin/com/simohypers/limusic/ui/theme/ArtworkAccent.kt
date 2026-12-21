@@ -3,6 +3,7 @@ package com.simohypers.limusic.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import com.materialkolor.hct.Hct
 import com.simohypers.limusic.expect.ui.toReadableBitmap
 import com.simohypers.limusic.logger.Logger
 import kotlin.math.abs
@@ -26,6 +27,7 @@ import kotlin.math.sqrt
  */
 
 internal const val PICK_SIZE = 32
+internal const val ANDROID_PICK_SIZE = 112
 private const val TARGET_DARK = 0.65
 private const val TARGET_LIGHT = 0.39
 private const val S_MIN = 0.45
@@ -47,17 +49,32 @@ fun pickArtworkColor(image: ImageBitmap): Color? {
 }
 
 /**
- * The 32x32 ARGB pixels the accent picker votes on for the cover at [url], decoded as [image],
- * read the way [engine]'s platform reads a cover.
- *
- * Android has one way: `Bitmap.createScaledBitmap(..., filter = true)`, a plain bilinear resample.
- * iOS has both: [AccentEngine.ANDROID] calls the same plain bilinear resample, [AccentEngine.WINDOWS]
- * reproduces desktop Chrome's canvas (mip + Y/Cb/Cr JPEG planes).
+ * Official Android 1.2.0's cover colour picker (`SimoHypers/limusic-android` `PagerBlend.kt`):
+ * plain bilinear resample to 112x112 fed to `com.materialkolor.ktx.themeColorOrNull()`.
+ */
+internal expect fun androidThemeColor(image: ImageBitmap): Color?
+
+/**
+ * Official Android 1.2.0's artwork accent curve (`Theme.kt`): HCT chroma floor 30, tone 70 dark / 40 light.
+ */
+internal fun androidArtworkAccent(
+    color: Color,
+    dark: Boolean,
+): Color {
+    val hct = Hct.fromInt(color.toArgb())
+    return Color(Hct.from(hct.hue, max(hct.chroma, 30.0), if (dark) 70.0 else 40.0).toInt())
+}
+
+/**
+ * The 32x32 ARGB pixels desktop's accent picker votes on for the cover at [url], decoded as [image].
+ * On iOS this reads cached JPEG bytes from Coil's disk cache (falling back to HTTP only on a miss)
+ * and runs Chrome's Y/Cb/Cr plane mip pipeline.
  */
 internal expect suspend fun artworkPickerPixels(
     image: ImageBitmap,
     url: String,
     engine: AccentEngine,
+    diskBytes: suspend () -> ByteArray? = { null },
 ): IntArray
 
 /** [pickArtworkColor] over the 32x32 ARGB [pixels] desktop's picker would see. */

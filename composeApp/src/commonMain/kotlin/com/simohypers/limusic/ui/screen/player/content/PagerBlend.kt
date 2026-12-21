@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
@@ -16,8 +17,10 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import com.simohypers.limusic.expect.ui.toImageBitmap
 import com.simohypers.limusic.logger.Logger
+import com.simohypers.limusic.ui.theme.ANDROID_PICK_SIZE
 import com.simohypers.limusic.ui.theme.AccentEngine
 import com.simohypers.limusic.ui.theme.LocalAccentEngine
+import com.simohypers.limusic.ui.theme.androidThemeColor
 import com.simohypers.limusic.ui.theme.artworkPickerPixels
 import com.simohypers.limusic.ui.theme.pickArtworkColor
 import kotlinx.coroutines.Dispatchers
@@ -43,8 +46,16 @@ internal fun PagerState.slidPast(below: Int): Float = (currentPage + currentPage
  * was reading an 800x450 that desktop never sees, and the extra resampling put a near-black
  * cover's bucket mean a byte off, under the picker's cutoff.
  */
-internal fun NowPlayingContentState.pageCover(page: Int): String? =
-    artworkQueue.getOrNull(page)?.let { track -> track.pickerCoverUrl ?: track.thumbnails?.lastOrNull()?.url }
+internal fun NowPlayingContentState.pageCover(
+    page: Int,
+    engine: AccentEngine,
+): String? =
+    artworkQueue.getOrNull(page)?.let { track ->
+        when (engine) {
+            AccentEngine.ANDROID -> track.thumbnails?.maxByOrNull { it.width * it.height }?.url
+            AccentEngine.WINDOWS -> track.pickerCoverUrl ?: track.thumbnails?.lastOrNull()?.url
+        }
+    }
 
 /** The sharpest cover for [page], for drawing; [pageCover] is the URL the accent picker reads. */
 internal fun NowPlayingContentState.pageDisplayCover(page: Int): String? = artworkQueue.getOrNull(page)?.thumbnails?.maxByOrNull { it.width * it.height }?.url
@@ -58,10 +69,10 @@ internal fun NowPlayingContentState.pageDisplayCover(page: Int): String? = artwo
 internal fun rememberPagerCoverColor(state: NowPlayingContentState): Color? {
     val pager = state.artworkPagerState
     val below by remember(pager) { derivedStateOf { pager.pageBelow() } }
-    val from = state.pageCover(below)
-    val to = state.pageCover(below + 1)
     val engine = LocalAccentEngine.current
-    val colors = rememberCoverColors(listOfNotNull(state.pageCover(below - 1), from, to, state.pageCover(below + 2)), engine)
+    val from = state.pageCover(below, engine)
+    val to = state.pageCover(below + 1, engine)
+    val colors = rememberCoverColors(listOfNotNull(state.pageCover(below - 1, engine), from, to, state.pageCover(below + 2, engine)), engine)
     val read = from != null && colors.containsKey(from)
     val fromColor = from?.let { colors[it] }
     val toColor = to?.let { colors[it] }
@@ -100,17 +111,40 @@ internal suspend fun coverColor(
     url: String,
     engine: AccentEngine,
 ): Color? {
+    val loader = SingletonImageLoader.get(context)
+    val reqSize =
+        when (engine) {
+            AccentEngine.ANDROID -> Size(ANDROID_PICK_SIZE, ANDROID_PICK_SIZE)
+            AccentEngine.WINDOWS -> Size.ORIGINAL
+        }
     val image =
-        SingletonImageLoader
-            .get(context)
-            .execute(ImageRequest.Builder(context).data(url).size(Size.ORIGINAL).build())
+        loader
+            .execute(ImageRequest.Builder(context).data(url).size(reqSize).build())
             .image ?: return null
     val bitmap = image.toImageBitmap()
-    Logger.i("ArtworkAccent", "cover ${bitmap.width}x${bitmap.height} ${bitmap.config} engine=${engine.name}")
-    return withContext(Dispatchers.Default) {
-        runCatching { pickArtworkColor(artworkPickerPixels(bitmap, url, engine)) }
-            .onFailure { Logger.w("ArtworkAccent", "pick failed: $it") }
-            .getOrNull()
+    Logger.i("ArtworkAccent", "cover ${bitmap.width}x${bitmap.height} ${bitmap.config} engine=${engine.name} url=$url")
+    return when (engine) {
+        AccentEngine.ANDROID ->
+            withContext(Dispatchers.Default) {
+                runCatching { androidThemeColor(bitmap) }
+                    .onSuccess { c ->
+                        val hex = c?.let { (it.toArgb() and 0xFFFFFF).toString(16).padStart(6, '0') } ?: "null"
+                        Logger.i("ArtworkAccent", "android120 seed=#$hex")
+                    }.onFailure { Logger.w("ArtworkAccent", "pick failed: $it") }
+                    .getOrNull()
+            }
+        AccentEngine.WINDOWS ->
+            withContext(Dispatchers.Default) {
+                val diskBytes: suspend () -> ByteArray? = {
+                    val cache = loader.diskCache
+                    cache?.openSnapshot(url)?.use { snap ->
+                        cache.fileSystem.read(snap.data) { readByteArray() }
+                    }
+                }
+                runCatching { pickArtworkColor(artworkPickerPixels(bitmap, url, engine, diskBytes)) }
+                    .onFailure { Logger.w("ArtworkAccent", "pick failed: $it") }
+                    .getOrNull()
+            }
     }
 }
 

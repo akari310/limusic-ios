@@ -239,9 +239,9 @@ fun AppTheme(
         () -> Unit,
 ) {
     val isDark = appearance.theme.alwaysDark || isDarkTheme(themeMode)
-    val colorScheme = rememberThemeScheme(appearance, isDark, artworkColor)
+    val colorScheme = rememberThemeScheme(appearance, isDark, artworkColor, accentEngine)
     // Immersive screens stay dark even at light theme (see [ForceDarkContent]).
-    val forcedDarkScheme = if (isDark) colorScheme else rememberThemeScheme(appearance, true, artworkColor)
+    val forcedDarkScheme = if (isDark) colorScheme else rememberThemeScheme(appearance, true, artworkColor, accentEngine)
     SystemBarAppearanceEffect(isDark)
     val cornerScale = appearance.cornerScale
     SideEffect {
@@ -385,11 +385,12 @@ internal fun rememberThemeScheme(
     appearance: Appearance,
     isDark: Boolean,
     artwork: Color? = null,
+    accentEngine: AccentEngine = LocalAccentEngine.current,
 ): ColorScheme {
     val wallpaper =
         if (appearance.theme == ThemePreset.MATERIAL_YOU || appearance.accent == Appearance.WALLPAPER) platformDynamicColorScheme(isDark) else null
-    return remember(appearance.theme, appearance.accent, appearance.hue, isDark, artwork, wallpaper?.primary, wallpaper?.onPrimary) {
-        themeScheme(appearance, isDark, wallpaper, artwork)
+    return remember(appearance.theme, appearance.accent, appearance.hue, isDark, artwork, accentEngine, wallpaper?.primary, wallpaper?.onPrimary) {
+        themeScheme(appearance, isDark, wallpaper, artwork, accentEngine)
     }
 }
 
@@ -402,14 +403,25 @@ fun themeScheme(
     isDark: Boolean,
     wallpaper: ColorScheme?,
     artwork: Color? = null,
+    accentEngine: AccentEngine = AccentEngine.DEFAULT,
 ): ColorScheme {
     val theme = appearance.theme
     if (theme == ThemePreset.MATERIAL_YOU) {
-        val seed = artwork?.let { toArtworkAccent(it, isDark) } ?: appearance.accentColor
+        val seed =
+            when (accentEngine) {
+                AccentEngine.ANDROID -> artwork
+                AccentEngine.WINDOWS -> artwork?.let { toArtworkAccent(it, isDark) }
+            } ?: appearance.accentColor
         if (seed == null && wallpaper != null) return wallpaper
         return dynamicColorScheme(seedColor = seed ?: MaterialYouSeed, isDark = isDark, style = PaletteStyle.TonalSpot)
     }
-    val accent = artwork?.let { toArtworkAccent(it, isDark) } ?: appearance.accentColor?.let { userAccent(it, isDark) }
+    val accent =
+        artwork?.let {
+            when (accentEngine) {
+                AccentEngine.ANDROID -> androidArtworkAccent(it, isDark)
+                AccentEngine.WINDOWS -> toArtworkAccent(it, isDark)
+            }
+        } ?: appearance.accentColor?.let { userAccent(it, isDark) }
     var scheme =
         when (theme) {
             ThemePreset.DEFAULT ->
@@ -422,7 +434,7 @@ fun themeScheme(
     } else if (wallpaper != null) {
         scheme = scheme.withAccent(wallpaper.primary, wallpaper.onPrimary, isDark)
     }
-    if (artwork != null) scheme = scheme.withArtworkFills(artwork, isDark)
+    if (artwork != null) scheme = scheme.withArtworkFills(artwork, isDark, accentEngine)
     return scheme
 }
 
@@ -556,8 +568,13 @@ val DefaultNeutralHue: Float = Hct.fromInt(LimusicDark.card.toArgb()).hue.toFloa
 private fun ColorScheme.withArtworkFills(
     artwork: Color,
     isDark: Boolean,
+    accentEngine: AccentEngine = AccentEngine.DEFAULT,
 ): ColorScheme {
-    val hue = artworkHue(artwork)
+    val hue =
+        when (accentEngine) {
+            AccentEngine.ANDROID -> Hct.fromInt(artwork.toArgb()).hue
+            AccentEngine.WINDOWS -> artworkHue(artwork)
+        }
     // ponytail: one chroma for every fill, roughly desktop's oklch 0.03-0.04. Turn these down
     // together if a saturated cover is too much; per-role values only if one surface reads wrong.
     val chroma = if (isDark) 10.0 else 6.0
