@@ -461,3 +461,274 @@ private fun pickerStage2(
 }
 
 private fun byteOf(half: Double): Int = floor(half * 255.0 + 0.5).toInt().coerceIn(0, 255)
+
+/** Wraps packed 0xFFRRGGBB [pixels] at [width] x [height] into an sRGB Compose [ImageBitmap]. */
+internal fun readableBitmapFromArgb(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+): ImageBitmap {
+    val bytes = ByteArray(width * height * 4)
+    var o = 0
+    for (p in pixels) {
+        bytes[o++] = (p and 0xFF).toByte()
+        bytes[o++] = ((p ushr 8) and 0xFF).toByte()
+        bytes[o++] = ((p ushr 16) and 0xFF).toByte()
+        bytes[o++] = 0xFF.toByte()
+    }
+    return readableBitmap(width, height, bytes)
+}
+
+/** Plain 2-tap pixel-centre bilinear on packed 0xFFRRGGBB pixels, returning packed 0xFFRRGGBB. */
+internal fun bilinearScaleArgb(
+    src: IntArray,
+    sw: Int,
+    sh: Int,
+    dw: Int,
+    dh: Int,
+): IntArray {
+    if (sw == dw && sh == dh) return src
+    val xt = bilinearTaps(sw, dw)
+    val yt = bilinearTaps(sh, dh)
+    val out = IntArray(dw * dh)
+    var o = 0
+    for (y in 0 until dh) {
+        val ty = yt[y]
+        val r0 = ty.i0 * sw
+        val r1 = ty.i1 * sw
+        val wy0 = ty.den - ty.rem
+        val wy1 = ty.rem
+        for (x in 0 until dw) {
+            val tx = xt[x]
+            val c0 = tx.i0
+            val c1 = tx.i1
+            val wx0 = tx.den - tx.rem
+            val wx1 = tx.rem
+            val p00 = src[r0 + c0]
+            val p01 = src[r0 + c1]
+            val p10 = src[r1 + c0]
+            val p11 = src[r1 + c1]
+            val den = tx.den * ty.den
+            val r = scaledChannelInt(p00, p01, p10, p11, wx0, wx1, wy0, wy1, den, 16)
+            val g = scaledChannelInt(p00, p01, p10, p11, wx0, wx1, wy0, wy1, den, 8)
+            val b = scaledChannelInt(p00, p01, p10, p11, wx0, wx1, wy0, wy1, den, 0)
+            out[o++] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+    }
+    return out
+}
+
+private fun scaledChannelInt(
+    p00: Int,
+    p01: Int,
+    p10: Int,
+    p11: Int,
+    wx0: Long,
+    wx1: Long,
+    wy0: Long,
+    wy1: Long,
+    den: Long,
+    shift: Int,
+): Int {
+    val top = channel(p00, shift) * wx0 + channel(p01, shift) * wx1
+    val bottom = channel(p10, shift) * wx0 + channel(p11, shift) * wx1
+    val num = top * wy0 + bottom * wy1
+    return ((2L * num + den) / (2L * den)).toInt().coerceIn(0, 255)
+}
+
+/**
+ * Exact replica of Chromium's `getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, 32, 32)`
+ * (what `SimoHypers/limusic/ui/src/lib/artcolor.ts` actually executes on Windows):
+ *
+ * 1. If the cover wasn't already half-scaled by `jpeg_idct_4x4`, run `(lv - 1)` steps of
+ *    `SkMipmapHQDownSampler` (`floor/2`, trunc: `2x2 >> 2`, `2x3`/`3x2` 1-2-1 `>> 3`, `3x3 >> 4`).
+ * 2. Step to `ceil(w / 2^lv) x ceil(h / 2^lv)` (`2x2 >> 2` trunc when exact 2x2, else float64
+ *    bilinear round-half-up).
+ * 3. Final draw to `32x32` with Skia's `S32_opaque_D32_filter_DX`: `inv = 1f / (32f / mipDim)`,
+ *    `fx = floor(((o + 0.5f) * inv - 0.5f) * 65536.0)`, 4-bit subpixel `(fx >> 12) & 0xF`, `>> 8`.
+ */
+internal fun windowsCpuMip32(
+    src: IntArray,
+    sw: Int,
+    sh: Int,
+    alreadyHalfIdct: Boolean = false,
+): IntArray {
+    if (sw <= 0 || sh <= 0) return IntArray(PICK_SIZE * PICK_SIZE)
+    if (alreadyHalfIdct) return skiaBilinear4Bit32(src, sw, sh)
+    val lv = mipLevelForSize(sw, sh, PICK_SIZE, PICK_SIZE)
+    if (lv == 0) return skiaBilinear4Bit32(src, sw, sh)
+
+    var cur = src
+    var cw = sw
+    var ch = sh
+    repeat(lv - 1) {
+        val (next, nw, nh) = skMipmapHqHalve(cur, cw, ch)
+        cur = next
+        cw = nw
+        ch = nh
+    }
+    val tw = axisMipSize(sw, lv)
+    val th = axisMipSize(sh, lv)
+    if (tw * 2 == cw && th * 2 == ch) {
+        val (next, nw, nh) = skMipmapHqHalve(cur, cw, ch)
+        cur = next
+        cw = nw
+        ch = nh
+    } else {
+        cur = bilinearScaleArgb(cur, cw, ch, tw, th)
+        cw = tw
+        ch = th
+    }
+    return skiaBilinear4Bit32(cur, cw, ch)
+}
+
+/** `SkMipmapHQDownSampler::buildLevel` for 8888 pixels (2x2/2x3/3x2/3x3, truncating right shift). */
+private fun skMipmapHqHalve(
+    src: IntArray,
+    sw: Int,
+    sh: Int,
+): Triple<IntArray, Int, Int> {
+    val nw = max(1, sw shr 1)
+    val nh = max(1, sh shr 1)
+    val out = IntArray(nw * nh)
+    val oddW = (sw and 1) != 0 && sw > 1
+    val oddH = (sh and 1) != 0 && sh > 1
+    fun r(p: Int) = (p ushr 16) and 0xFF
+    fun g(p: Int) = (p ushr 8) and 0xFF
+    fun b(p: Int) = p and 0xFF
+    for (y in 0 until nh) {
+        val y0 = y * 2 * sw
+        val y1 = if (sh > 1) y0 + sw else y0
+        val y2 = if (oddH) y1 + sw else y1
+        val oy = y * nw
+        for (x in 0 until nw) {
+            val x0 = x * 2
+            val x1 = if (sw > 1) x0 + 1 else x0
+            val x2 = if (oddW) x1 + 1 else x1
+            val rr: Int
+            val gg: Int
+            val bb: Int
+            when {
+                !oddW && !oddH -> {
+                    val p00 = src[y0 + x0]
+                    val p01 = src[y0 + x1]
+                    val p10 = src[y1 + x0]
+                    val p11 = src[y1 + x1]
+                    rr = (r(p00) + r(p01) + r(p10) + r(p11)) shr 2
+                    gg = (g(p00) + g(p01) + g(p10) + g(p11)) shr 2
+                    bb = (b(p00) + b(p01) + b(p10) + b(p11)) shr 2
+                }
+                !oddW && oddH -> {
+                    val p00 = src[y0 + x0]
+                    val p01 = src[y0 + x1]
+                    val p10 = src[y1 + x0]
+                    val p11 = src[y1 + x1]
+                    val p20 = src[y2 + x0]
+                    val p21 = src[y2 + x1]
+                    rr = (r(p00) + r(p01) + (r(p10) + r(p11)) * 2 + r(p20) + r(p21)) shr 3
+                    gg = (g(p00) + g(p01) + (g(p10) + g(p11)) * 2 + g(p20) + g(p21)) shr 3
+                    bb = (b(p00) + b(p01) + (b(p10) + b(p11)) * 2 + b(p20) + b(p21)) shr 3
+                }
+                oddW && !oddH -> {
+                    val p00 = src[y0 + x0]
+                    val p01 = src[y0 + x1]
+                    val p02 = src[y0 + x2]
+                    val p10 = src[y1 + x0]
+                    val p11 = src[y1 + x1]
+                    val p12 = src[y1 + x2]
+                    rr = (r(p00) + r(p10) + (r(p01) + r(p11)) * 2 + r(p02) + r(p12)) shr 3
+                    gg = (g(p00) + g(p10) + (g(p01) + g(p11)) * 2 + g(p02) + g(p12)) shr 3
+                    bb = (b(p00) + b(p10) + (b(p01) + b(p11)) * 2 + b(p02) + b(p12)) shr 3
+                }
+                else -> {
+                    val p00 = src[y0 + x0]
+                    val p01 = src[y0 + x1]
+                    val p02 = src[y0 + x2]
+                    val p10 = src[y1 + x0]
+                    val p11 = src[y1 + x1]
+                    val p12 = src[y1 + x2]
+                    val p20 = src[y2 + x0]
+                    val p21 = src[y2 + x1]
+                    val p22 = src[y2 + x2]
+                    rr = (r(p00) + 2 * r(p01) + r(p02) + 2 * r(p10) + 4 * r(p11) + 2 * r(p12) + r(p20) + 2 * r(p21) + r(p22)) shr 4
+                    gg = (g(p00) + 2 * g(p01) + g(p02) + 2 * g(p10) + 4 * g(p11) + 2 * g(p12) + g(p20) + 2 * g(p21) + g(p22)) shr 4
+                    bb = (b(p00) + 2 * b(p01) + b(p02) + 2 * b(p10) + 4 * b(p11) + 2 * b(p12) + b(p20) + 2 * b(p21) + b(p22)) shr 4
+                }
+            }
+            out[oy + x] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+        }
+    }
+    return Triple(out, nw, nh)
+}
+
+/** Skia `S32_opaque_D32_filter_DX` 4-bit bilinear down to 32x32 using IEEE-754 float32 `invScale`. */
+private fun skiaBilinear4Bit32(
+    src: IntArray,
+    sw: Int,
+    sh: Int,
+): IntArray {
+    val x0 = IntArray(PICK_SIZE)
+    val x1 = IntArray(PICK_SIZE)
+    val sx = IntArray(PICK_SIZE)
+    val y0 = IntArray(PICK_SIZE)
+    val y1 = IntArray(PICK_SIZE)
+    val sy = IntArray(PICK_SIZE)
+    fillSkiaAxisF32(sw, PICK_SIZE, x0, x1, sx)
+    fillSkiaAxisF32(sh, PICK_SIZE, y0, y1, sy)
+    val out = IntArray(PICK_SIZE * PICK_SIZE)
+    var o = 0
+    for (y in 0 until PICK_SIZE) {
+        val r0 = y0[y] * sw
+        val r1 = y1[y] * sw
+        val wy1 = sy[y]
+        val wy0 = 16 - wy1
+        for (x in 0 until PICK_SIZE) {
+            val c0 = x0[x]
+            val c1 = x1[x]
+            val wx1 = sx[x]
+            val wx0 = 16 - wx1
+            val p00 = src[r0 + c0]
+            val p01 = src[r0 + c1]
+            val p10 = src[r1 + c0]
+            val p11 = src[r1 + c1]
+            val r = ((((p00 ushr 16) and 0xFF) * wx0 + ((p01 ushr 16) and 0xFF) * wx1) * wy0 + (((p10 ushr 16) and 0xFF) * wx0 + ((p11 ushr 16) and 0xFF) * wx1) * wy1) shr 8
+            val g = ((((p00 ushr 8) and 0xFF) * wx0 + ((p01 ushr 8) and 0xFF) * wx1) * wy0 + (((p10 ushr 8) and 0xFF) * wx0 + ((p11 ushr 8) and 0xFF) * wx1) * wy1) shr 8
+            val b = (((p00 and 0xFF) * wx0 + (p01 and 0xFF) * wx1) * wy0 + ((p10 and 0xFF) * wx0 + (p11 and 0xFF) * wx1) * wy1) shr 8
+            out[o++] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+    }
+    return out
+}
+
+private fun fillSkiaAxisF32(
+    n: Int,
+    d: Int,
+    i0: IntArray,
+    i1: IntArray,
+    sub: IntArray,
+) {
+    val inv = 1.0f / (d.toFloat() / n.toFloat())
+    val maxFx = (n - 1) shl 16
+    for (o in 0 until d) {
+        val pos = (o.toFloat() + 0.5f) * inv - 0.5f
+        val fx = floor(pos.toDouble() * 65536.0).toInt()
+        when {
+            fx <= 0 -> {
+                i0[o] = 0
+                i1[o] = 0
+                sub[o] = 0
+            }
+            fx >= maxFx -> {
+                i0[o] = n - 1
+                i1[o] = n - 1
+                sub[o] = 0
+            }
+            else -> {
+                val base = fx shr 16
+                i0[o] = base
+                i1[o] = minOf(base + 1, n - 1)
+                sub[o] = (fx shr 12) and 0xF
+            }
+        }
+    }
+}

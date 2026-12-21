@@ -32,6 +32,20 @@ private const val TARGET_DARK = 0.65
 private const val TARGET_LIGHT = 0.39
 private const val S_MIN = 0.45
 private const val S_MAX = 0.85
+private val WIN_WH_REGEX = Regex("=w\\d+-h\\d+")
+private val WIN_S_REGEX = Regex("=s\\d+")
+
+/**
+ * Verbatim port of `SimoHypers/limusic/ui/src/lib/thumb.ts` `thumb(url, 120)`:
+ * rewrites Google image size suffixes (`=w544-h544`, `=s576`) to 120px and leaves `i.ytimg.com`
+ * untouched so the Windows engine feeds desktop's exact bytes into its picker.
+ */
+internal fun windowsThumbUrl(url: String): String =
+    when {
+        WIN_WH_REGEX.containsMatchIn(url) -> url.replaceFirst(WIN_WH_REGEX, "=w120-h120")
+        WIN_S_REGEX.containsMatchIn(url) -> url.replaceFirst(WIN_S_REGEX, "=s120")
+        else -> url
+    }
 
 /**
  * The winning colour of [image], or null for a cover with no colour worth taking (a greyscale cover
@@ -52,7 +66,11 @@ fun pickArtworkColor(image: ImageBitmap): Color? {
  * Official Android 1.2.0's cover colour picker (`SimoHypers/limusic-android` `PagerBlend.kt`):
  * plain bilinear resample to 112x112 fed to `com.materialkolor.ktx.themeColorOrNull()`.
  */
-internal expect fun androidThemeColor(image: ImageBitmap): Color?
+internal expect suspend fun androidThemeColor(
+    image: ImageBitmap,
+    url: String,
+    diskBytes: suspend () -> ByteArray? = { null },
+): Color?
 
 /**
  * Official Android 1.2.0's artwork accent curve (`Theme.kt`): HCT chroma floor 30, tone 70 dark / 40 light.

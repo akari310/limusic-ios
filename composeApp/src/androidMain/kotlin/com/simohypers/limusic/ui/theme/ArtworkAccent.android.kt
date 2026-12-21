@@ -6,8 +6,11 @@ import com.materialkolor.ktx.themeColorOrNull
 import com.simohypers.limusic.expect.ui.toReadableBitmap
 
 /** Official Android 1.2.0 picker: `Bitmap.createScaledBitmap(..., 112, 112, true).themeColorOrNull()`. */
-internal actual fun androidThemeColor(image: ImageBitmap): Color? =
-    image.toReadableBitmap(ANDROID_PICK_SIZE, ANDROID_PICK_SIZE).themeColorOrNull()
+internal actual suspend fun androidThemeColor(
+    image: ImageBitmap,
+    url: String,
+    diskBytes: suspend () -> ByteArray?,
+): Color? = image.toReadableBitmap(ANDROID_PICK_SIZE, ANDROID_PICK_SIZE).themeColorOrNull()
 
 /** Android only has the one picker; [engine] is the iOS choice and is ignored here. */
 internal actual suspend fun artworkPickerPixels(

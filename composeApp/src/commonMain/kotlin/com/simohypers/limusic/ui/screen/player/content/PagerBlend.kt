@@ -17,12 +17,12 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import com.simohypers.limusic.expect.ui.toImageBitmap
 import com.simohypers.limusic.logger.Logger
-import com.simohypers.limusic.ui.theme.ANDROID_PICK_SIZE
 import com.simohypers.limusic.ui.theme.AccentEngine
 import com.simohypers.limusic.ui.theme.LocalAccentEngine
 import com.simohypers.limusic.ui.theme.androidThemeColor
 import com.simohypers.limusic.ui.theme.artworkPickerPixels
 import com.simohypers.limusic.ui.theme.pickArtworkColor
+import com.simohypers.limusic.ui.theme.windowsThumbUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
@@ -53,7 +53,7 @@ internal fun NowPlayingContentState.pageCover(
     artworkQueue.getOrNull(page)?.let { track ->
         when (engine) {
             AccentEngine.ANDROID -> track.thumbnails?.maxByOrNull { it.width * it.height }?.url
-            AccentEngine.WINDOWS -> track.pickerCoverUrl ?: track.thumbnails?.lastOrNull()?.url
+            AccentEngine.WINDOWS -> (track.pickerCoverUrl ?: track.thumbnails?.lastOrNull()?.url)?.let(::windowsThumbUrl)
         }
     }
 
@@ -112,21 +112,22 @@ internal suspend fun coverColor(
     engine: AccentEngine,
 ): Color? {
     val loader = SingletonImageLoader.get(context)
-    val reqSize =
-        when (engine) {
-            AccentEngine.ANDROID -> Size(ANDROID_PICK_SIZE, ANDROID_PICK_SIZE)
-            AccentEngine.WINDOWS -> Size.ORIGINAL
-        }
     val image =
         loader
-            .execute(ImageRequest.Builder(context).data(url).size(reqSize).build())
+            .execute(ImageRequest.Builder(context).data(url).size(Size.ORIGINAL).build())
             .image ?: return null
     val bitmap = image.toImageBitmap()
+    val diskBytes: suspend () -> ByteArray? = {
+        val cache = loader.diskCache
+        cache?.openSnapshot(url)?.use { snap ->
+            cache.fileSystem.read(snap.data) { readByteArray() }
+        }
+    }
     Logger.i("ArtworkAccent", "cover ${bitmap.width}x${bitmap.height} ${bitmap.config} engine=${engine.name} url=$url")
     return when (engine) {
         AccentEngine.ANDROID ->
             withContext(Dispatchers.Default) {
-                runCatching { androidThemeColor(bitmap) }
+                runCatching { androidThemeColor(bitmap, url, diskBytes) }
                     .onSuccess { c ->
                         val hex = c?.let { (it.toArgb() and 0xFFFFFF).toString(16).padStart(6, '0') } ?: "null"
                         Logger.i("ArtworkAccent", "android120 seed=#$hex")
@@ -135,12 +136,6 @@ internal suspend fun coverColor(
             }
         AccentEngine.WINDOWS ->
             withContext(Dispatchers.Default) {
-                val diskBytes: suspend () -> ByteArray? = {
-                    val cache = loader.diskCache
-                    cache?.openSnapshot(url)?.use { snap ->
-                        cache.fileSystem.read(snap.data) { readByteArray() }
-                    }
-                }
                 runCatching { pickArtworkColor(artworkPickerPixels(bitmap, url, engine, diskBytes)) }
                     .onFailure { Logger.w("ArtworkAccent", "pick failed: $it") }
                     .getOrNull()
