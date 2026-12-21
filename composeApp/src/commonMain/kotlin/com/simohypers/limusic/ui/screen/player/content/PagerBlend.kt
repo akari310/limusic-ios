@@ -16,6 +16,7 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import com.simohypers.limusic.expect.ui.toImageBitmap
 import com.simohypers.limusic.logger.Logger
+import com.simohypers.limusic.ui.theme.artworkPickerPixels
 import com.simohypers.limusic.ui.theme.pickArtworkColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -99,7 +100,7 @@ internal suspend fun coverColor(
     val bitmap = image.toImageBitmap()
     Logger.i("ArtworkAccent", "cover ${bitmap.width}x${bitmap.height} ${bitmap.config}")
     return withContext(Dispatchers.Default) {
-        runCatching { pickArtworkColor(bitmap) }
+        runCatching { pickArtworkColor(artworkPickerPixels(bitmap, url)) }
             .onFailure { Logger.w("ArtworkAccent", "pick failed: $it") }
             .getOrNull()
     }

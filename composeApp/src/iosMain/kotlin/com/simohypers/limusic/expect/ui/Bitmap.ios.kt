@@ -239,3 +239,127 @@ private fun truncateToHalf(x: Double): Double {
     val quantum = Double.fromBits((quantumExponent + 1023).toLong() shl 52)
     return floor(x / quantum) * quantum
 }
+
+/** The artwork picker's target: 32x32, the size desktop's canvas `drawImage` reads. */
+private const val PICK_SIZE = 32
+
+/**
+ * The accent picker's 32x32 pixels for a cover that arrived as JPEG, from its decoded [src] ARGB
+ * pixels at [width] x [height].
+ *
+ * Chrome hands an RGBA cover to the canvas as an RGBA texture (the path [toReadableBitmap] models),
+ * but a JPEG is uploaded as Y/Cb/Cr planes and filtered per plane. So the colour is recovered back
+ * into Y/Cb/Cr, each plane is scaled to the mip the same pixel-centre way (rounded half up), and
+ * Y/Cb/Cr -> RGB runs at the mip size (normalised, binary16-truncated, rounded half up) before the
+ * mip is scaled to 32x32 with the same binary16-truncated last lerp as [scalePixels]. Pinned
+ * against Edge's GPU canvas on 231 sampled covers: 163 picks match the GPU byte for byte and the
+ * rest stay within one byte of the bucket mean, where filtering RGB instead put a near-black
+ * cover's bucket mean under the picker's saturation cutoff.
+ */
+internal fun jpegPickerPixels(
+    src: IntArray,
+    width: Int,
+    height: Int,
+): IntArray {
+    val n = width * height
+    val yPlane = IntArray(n)
+    val cbPlane = IntArray(n)
+    val crPlane = IntArray(n)
+    for (i in 0 until n) {
+        val p = src[i]
+        val r = ((p shr 16) and 0xFF).toDouble()
+        val g = ((p shr 8) and 0xFF).toDouble()
+        val b = (p and 0xFF).toDouble()
+        yPlane[i] = floor(0.299 * r + 0.587 * g + 0.114 * b + 0.5).toInt().coerceIn(0, 255)
+        cbPlane[i] = floor(-0.168736 * r - 0.331264 * g + 0.5 * b + 128.5).toInt().coerceIn(0, 255)
+        crPlane[i] = floor(0.5 * r - 0.418688 * g - 0.081312 * b + 128.5).toInt().coerceIn(0, 255)
+    }
+    val level = mipLevelForSize(width, height, PICK_SIZE, PICK_SIZE)
+    val mw = axisMipSize(width, level)
+    val mh = axisMipSize(height, level)
+    val py = if (level > 0) planeMip(yPlane, width, height, mw, mh) else yPlane
+    val pcb = if (level > 0) planeMip(cbPlane, width, height, mw, mh) else cbPlane
+    val pcr = if (level > 0) planeMip(crPlane, width, height, mw, mh) else crPlane
+    val rgb = IntArray(mw * mh)
+    for (i in 0 until mw * mh) {
+        val y = py[i] / 255.0
+        val cb = (pcb[i] - 128.0) / 255.0
+        val cr = (pcr[i] - 128.0) / 255.0
+        val r = byteOf(truncateToHalf(max(0.0, y + 1.402 * cr)))
+        val g = byteOf(truncateToHalf(max(0.0, y - 0.344136 * cb - 0.714136 * cr)))
+        val b = byteOf(truncateToHalf(max(0.0, y + 1.772 * cb)))
+        rgb[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+    return pickerStage2(rgb, mw, mh)
+}
+
+/** Stage 1 on one 8-bit plane: pixel-centre bilinear to [mw] x [mh], rounded half up. */
+private fun planeMip(
+    src: IntArray,
+    sw: Int,
+    sh: Int,
+    mw: Int,
+    mh: Int,
+): IntArray {
+    val xt = bilinearTaps(sw, mw)
+    val yt = bilinearTaps(sh, mh)
+    val out = IntArray(mw * mh)
+    for (y in 0 until mh) {
+        val ty = yt[y]
+        val r0 = ty.i0 * sw
+        val r1 = ty.i1 * sw
+        val wy0 = ty.den - ty.rem
+        val wy1 = ty.rem
+        for (x in 0 until mw) {
+            val tx = xt[x]
+            val c0 = tx.i0
+            val c1 = tx.i1
+            val wx0 = tx.den - tx.rem
+            val wx1 = tx.rem
+            val top = src[r0 + c0].toLong() * wx0 + src[r0 + c1].toLong() * wx1
+            val bottom = src[r1 + c0].toLong() * wx0 + src[r1 + c1].toLong() * wx1
+            val num = top * wy0 + bottom * wy1
+            val den = tx.den * ty.den
+            out[y * mw + x] = ((2L * num + den) / (2L * den)).toInt().coerceIn(0, 255)
+        }
+    }
+    return out
+}
+
+/** Stage 2 from packed ARGB mip pixels to 32x32 packed ARGB, the lerp held to binary16. */
+private fun pickerStage2(
+    src: IntArray,
+    sw: Int,
+    sh: Int,
+): IntArray {
+    val xt = bilinearTaps(sw, PICK_SIZE)
+    val yt = bilinearTaps(sh, PICK_SIZE)
+    val out = IntArray(PICK_SIZE * PICK_SIZE)
+    var o = 0
+    for (y in 0 until PICK_SIZE) {
+        val ty = yt[y]
+        val r0 = ty.i0 * sw
+        val r1 = ty.i1 * sw
+        val wy0 = ty.den - ty.rem
+        val wy1 = ty.rem
+        for (x in 0 until PICK_SIZE) {
+            val tx = xt[x]
+            val c0 = tx.i0
+            val c1 = tx.i1
+            val wx0 = tx.den - tx.rem
+            val wx1 = tx.rem
+            val p00 = src[r0 + c0]
+            val p01 = src[r0 + c1]
+            val p10 = src[r1 + c0]
+            val p11 = src[r1 + c1]
+            val den = tx.den * ty.den
+            val r = outputChannel(p00, p01, p10, p11, wx0, wx1, wy0, wy1, den, 16).toInt() and 0xFF
+            val g = outputChannel(p00, p01, p10, p11, wx0, wx1, wy0, wy1, den, 8).toInt() and 0xFF
+            val b = outputChannel(p00, p01, p10, p11, wx0, wx1, wy0, wy1, den, 0).toInt() and 0xFF
+            out[o++] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+    }
+    return out
+}
+
+private fun byteOf(half: Double): Int = floor(half * 255.0 + 0.5).toInt().coerceIn(0, 255)

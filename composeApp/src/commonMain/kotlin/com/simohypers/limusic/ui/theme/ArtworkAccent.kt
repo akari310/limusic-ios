@@ -21,7 +21,7 @@ import kotlin.math.sqrt
  * app's accent instead of Material's HCT scheme.
  */
 
-private const val PICK_SIZE = 32
+internal const val PICK_SIZE = 32
 private const val TARGET_DARK = 0.65
 private const val TARGET_LIGHT = 0.39
 private const val S_MIN = 0.45
@@ -42,7 +42,23 @@ fun pickArtworkColor(image: ImageBitmap): Color? {
     if (image.width <= 0 || image.height <= 0) return null
     val pixels = IntArray(PICK_SIZE * PICK_SIZE)
     image.toReadableBitmap(PICK_SIZE, PICK_SIZE).readPixels(pixels)
+    return pickArtworkColor(pixels)
+}
 
+/**
+ * The 32x32 ARGB pixels the accent picker votes on for the cover at [url], decoded as [image].
+ *
+ * iOS reads the cover's own bytes to tell a JPEG apart: Chrome uploads a JPEG as Y/Cb/Cr planes
+ * and filters the planes, so a JPEG cover is resampled through the plane path; every other cover
+ * takes the RGBA path [toReadableBitmap] models. Android keeps its plain resample.
+ */
+internal expect suspend fun artworkPickerPixels(
+    image: ImageBitmap,
+    url: String,
+): IntArray
+
+/** [pickArtworkColor] over the 32x32 ARGB [pixels] desktop's picker would see. */
+internal fun pickArtworkColor(pixels: IntArray): Color? {
     val counts = IntArray(512)
     val sumR = LongArray(512)
     val sumG = LongArray(512)
